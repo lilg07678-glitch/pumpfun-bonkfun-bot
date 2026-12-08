@@ -1,0 +1,43 @@
+# QBK Independent Research Lab
+
+Separate experiments, USD 2,000 virtual capital each. No signing, RPC wallet,
+real money, shared agent state or LLM credentials. Three hypotheses are seeded
+(momentum, mean reversion, breakout); each worker independently fetches public
+DEX Screener and GeckoTerminal data, searches 24 parameter variants per
+eligible pool, selects on historical train/validation, freezes the selection
+and then observes fresh public quotes every five seconds. If no configuration
+has a positive validation outcome and closed trade, it remains in cash.
+Failed source access is recorded, never replaced by fake quotes.
+
+This is **algorithmic bounded-source research**, not an unrestricted Internet
+browsing or generative AI agent. Data universe is BONK and WIF canonical Solana
+mints. Quotes are public API snapshots with receive time; venue tick time is
+unknown. Research uses one-minute candle closes and a $50k liquidity proxy;
+forward evaluation uses intraminute public quote snapshots. Fees and market
+impact are approximations, not executable prices. A 75-second pilot cannot
+establish a profitable strategy. Source events include normalized candles,
+URL, hash and request latency. Strategy decisions and all trades are exported.
+
+## Codespaces: dedicated UI
+
+    cd /workspaces/pumpfun-bonkfun-bot
+    git pull --ff-only origin qbk/offline-test
+    docker info
+    docker build -t qbk-lab:local qbk_lab
+    python3 qbk_lab/dashboard.py --port 8001
+
+Forward port 8001 as PRIVATE. Choose duration and click start. This launches
+three separate read-only Docker containers, each on its own bridge, with no
+shared volumes, no Docker socket, no credentials passed, no inbound ports,
+separate IPC, and one-way stdout consumed by the dashboard. The fixed worker
+code only makes bounded GET requests to the two allowlisted public API hosts.
+This is application-level egress restriction, not a network firewall or
+formal adversarial isolation. GitHub matrix jobs use separate VMs and do not
+download peers' artifacts. The dashboard can see results but does not feed
+them back to agents.
+
+If Docker is unavailable, the live-start button reports the problem; use the
+cloud pilot evidence viewer instead. Stop the server with Ctrl+C; stop the
+trials first. Local JSONL reports stored under ~/.qbk-lab/<run-id>, export
+from each card. Keep port private. No background service after Codespaces
+sleeps. The archived cloud button never represents an active live run.
