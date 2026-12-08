@@ -9,7 +9,7 @@ import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from decimal import Decimal as D, localcontext
+from decimal import Decimal as D, localcontext, ROUND_DOWN
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 
@@ -176,7 +176,7 @@ def buy(price,liquidity,cash):
 
 def sell(price,liquidity,qty):
     notional=price*qty
-    return max(D(0),notional*(1-FEE)*(1-SLIP-impact(notional,liquidity))-NETWORK)
+    return max(D(0),notional*(1-FEE)*(1-SLIP-impact(notional,liquidity))-NETWORK).quantize(D("0.00000001"),rounding=ROUND_DOWN)
 
 
 def exit_reason(value,cost,elapsed,cfg):
