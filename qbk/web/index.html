@@ -1,12 +1,15 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><title>QBK | Paper Trading Terminal</title>
-<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<meta name="color-scheme" content="dark"><title>QBK | Trading Terminal 2.0</title>
+<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><script src="/experience.js" defer></script></head>
 <body><div class="shell">
-<header><div class="brand"><div class="logo">Q<span>.</span></div><div><h1>QBK <span>TERMINAL</span></h1><small>SOLANA / PUMP.FUN · REPLAY LAB</small></div></div>
-<div class="header-right"><div class="pill"><i></i>PAPER ONLY</div><div id="status" class="status" role="status">SẴN SÀNG</div><button id="sound" class="ghost" aria-pressed="false">Âm thanh: Tắt</button></div></header>
+<header><div class="brand"><div class="logo">Q<span>.</span></div><div><h1>QBK <span>TERMINAL</span></h1><small>SOLANA / PUMP.FUN · PAPER LAB 2.0</small></div></div>
+<div class="header-right"><div class="pill"><i></i>PAPER ONLY</div><div id="status" class="status" role="status">SẴN SÀNG</div><button id="walletOpen" class="wallet-button">Kết nối ví</button><button id="sound" class="ghost" aria-pressed="false">Âm thanh: Tắt</button></div></header>
 <div class="notice"><b>HISTORICAL REPLAY</b><span> Dữ liệu ghi lại, không phải thị trường trực tiếp. Không ví, không lệnh thật.</span></div>
-<main>
+<nav class="nav2" aria-label="Điều hướng"><div class="view-switch" role="group" aria-label="Chế độ hiển thị"><button id="basicMode" aria-pressed="true">Cơ bản</button><button id="proMode" aria-pressed="false">Chuyên sâu</button></div><div class="navlinks"><a href="#overview">Tổng quan</a><a href="#ledger">Sổ lệnh</a><a href="#historyPanel">Lịch sử</a><button class="ghost" id="helpOpen">Trợ giúp</button></div><button id="emergency" class="emergency" disabled>■ Dừng mô phỏng</button></nav>
+<main id="overview">
+<section class="welcome panel"><div class="welcome-copy"><div class="eyebrow">TRẢI NGHIỆM KHÔNG CẦN NẠP TIỀN</div><h2>Hiểu bot trước khi dùng tiền thật.</h2><p>Thử mua bán với vốn ảo, xem lý do vào lệnh, chi phí và kết quả. Không cần ví hoặc kiến thức lập trình.</p><div class="welcome-actions"><button id="quickStart" class="primary-button">▶ Thử ngay với 2.000 USD</button><button id="guideOpen" class="ghost">Hướng dẫn 3 bước</button></div></div><div class="modecard"><small>CHẾ ĐỘ GIAO DỊCH</small><div class="mode-current"><i></i><b>Ví ảo · đang khả dụng</b></div><div class="locked-mode"><span>Trợ lý giao dịch</span><small>CHƯA MỞ</small></div><div class="locked-mode"><span>Tự động tiền thật</span><small>CHƯA MỞ</small></div><p>Không tự chuyển sang giao dịch thật khi kết nối ví.</p></div></section>
+<section class="overview-strip"><div><small>TRỢ LÝ HƯỚNG DẪN</small><b id="plainState" role="status">Sẵn sàng thử nghiệm</b><p id="plainExplain">Bắt đầu với vốn ảo; không có tiền thật bị sử dụng.</p></div><div><small>TRẠNG THÁI MÁY CHỦ</small><b id="healthState">Đang kiểm tra…</b><p id="healthDetail">Kết nối chỉ đến engine mô phỏng.</p></div><div><small>VÍ CỦA BẠN</small><b id="walletSummary">Chưa kết nối</b><p id="walletHint">Không bắt buộc khi thử nghiệm.</p></div></section>
 <section class="metrics">
 <article class="metric"><small>VỐN BAN ĐẦU</small><strong id="capital">$2,000.00</strong><span>USD mô phỏng</span></article>
 <article class="metric primary"><small>TỔNG TÀI SẢN</small><strong id="equity">$2,000.00</strong><span id="cash">Tiền mặt $2,000.00</span></article>
@@ -19,24 +22,24 @@
 <div class="market"><span>Token lịch sử</span><code id="mint">—</code><span id="timestamp">—</span></div>
 <div class="chart-box"><svg id="equityChart" class="chart" viewBox="0 0 800 250" role="img" aria-label="Biểu đồ tổng tài sản"></svg></div>
 <div class="chartfoot"><span id="tick">0 / 0 quan sát</span><span>USD · trục X: thứ tự quan sát</span></div>
-<div class="price-head"><h3>Giá token tham chiếu</h3><b id="price">—</b></div>
-<div class="chart-box short"><svg id="priceChart" class="chart" viewBox="0 0 800 165" role="img" aria-label="Biểu đồ giá token tham chiếu"></svg></div>
+<div class="price-head pro-only"><h3>Giá token tham chiếu</h3><b id="price">—</b></div>
+<div class="chart-box short pro-only"><svg id="priceChart" class="chart" viewBox="0 0 800 165" role="img" aria-label="Biểu đồ giá token tham chiếu"></svg></div>
 <progress id="progress" value="0" max="1" aria-label="Tiến độ replay"></progress>
 <div class="play"><button id="pause" class="ghost" disabled>Tạm dừng</button><button id="step" class="ghost" disabled>+1 tick</button><button id="reset" class="ghost">Đặt lại</button><label>Tốc độ <select id="speed"><option value="1200">0.5×</option><option value="600" selected>1×</option><option value="300">2×</option><option value="120">5×</option></select></label></div>
 </section>
 <aside class="panel config">
 <div class="panelhead"><div><small>02 / RISK CONTROL</small><h2>Cấu hình mô phỏng</h2></div><span class="tag">1 VỊ THẾ</span></div>
-<form id="settings"><div class="formgrid">
+<form id="settings"><div class="preset-bar"><small>VÍ DỤ NGÂN SÁCH</small><div role="group" aria-label="Ví dụ ngân sách"><button type="button" class="ghost preset" data-cap="100" data-order="1">$100</button><button type="button" class="ghost preset" data-cap="500" data-order="5">$500</button><button type="button" class="ghost preset" data-cap="2000" data-order="20">$2.000</button></div></div><div class="formgrid">
 <label>Vốn ảo (USD)<input name="capital" type="number" min="1" max="1000000" step="0.01" value="2000" required></label>
 <label>Mỗi lệnh (USD)<input name="order_usd" type="number" min="0.01" step="0.01" value="20" required></label>
 <label>Stop loss (%)<input name="stop_loss" type="number" min="0.1" max="99" step="0.1" value="10" required></label>
 <label>Take profit (%)<input name="take_profit" type="number" min="0.1" max="1000" step="0.1" value="15" required></label>
-<label>Phí mỗi chiều (%)<input name="fee_rate" type="number" min="0" max="20" step="0.01" value="1" required></label>
-<label>Slippage mỗi chiều (%)<input name="slippage_rate" type="number" min="0" max="50" step="0.01" value="0.5" required></label>
-<label>Giá SOL giả định (USD)<input name="sol_usd" type="number" min="0.01" step="0.01" value="150" required></label>
-<label>Phí mạng mỗi lệnh (USD)<input name="network_usd" type="number" min="0" max="100" step="0.001" value="0.01" required></label>
-<label class="wide">Giữ tối đa (giây lịch sử)<input name="max_hold_seconds" type="number" min="1" max="86400" step="1" value="30" required></label>
-</div><p class="subnote">Giới hạn lệnh: 5% vốn ban đầu. Các mức phí và tỷ giá là giả định kỹ thuật.</p>
+<label class="pro-only">Phí mỗi chiều (%)<input name="fee_rate" type="number" min="0" max="20" step="0.01" value="1" required></label>
+<label class="pro-only">Slippage mỗi chiều (%)<input name="slippage_rate" type="number" min="0" max="50" step="0.01" value="0.5" required></label>
+<label class="pro-only">Giá SOL giả định (USD)<input name="sol_usd" type="number" min="0.01" step="0.01" value="150" required></label>
+<label class="pro-only">Phí mạng mỗi lệnh (USD)<input name="network_usd" type="number" min="0" max="100" step="0.001" value="0.01" required></label>
+<label class="wide pro-only">Giữ tối đa (giây lịch sử)<input name="max_hold_seconds" type="number" min="1" max="86400" step="1" value="30" required></label>
+</div><div class="risk-preview" id="riskPreview" aria-live="polite">Mỗi lệnh dùng 1% vốn ảo.</div><p class="subnote">Giới hạn lệnh: 5% vốn ban đầu. Các mức phí và tỷ giá là giả định kỹ thuật. Stop loss không đảm bảo mức lỗ tối đa. <button type="button" id="showFees" class="text-button">Xem thông số chi phí</button></p>
 <button id="run" class="primary-button" type="submit">▶ CHẠY PAPER REPLAY</button>
 <p id="error" class="error" role="alert" hidden></p></form>
 <div class="signal-title"><span>03 / EVENT MONITOR</span><span class="tag" id="eventCount">0 SỰ KIỆN</span></div>
@@ -44,12 +47,15 @@
 <div id="events" class="events" aria-label="Nhật ký cảnh báo"></div>
 </aside>
 </div>
-<section class="panel ledger"><div class="panelhead"><div><small>04 / TRADE LEDGER</small><h2>Sổ lệnh mô phỏng</h2></div><button id="export" class="ghost" disabled>Tải báo cáo JSON</button></div>
+<section class="panel ledger" id="ledger"><div class="panelhead"><div><small>04 / TRADE LEDGER</small><h2>Sổ lệnh mô phỏng</h2></div><button id="export" class="ghost" disabled>Tải báo cáo JSON</button></div>
 <div class="tablewrap"><table><thead><tr><th>THỜI GIAN UTC</th><th>LOẠI</th><th>DÒNG TIỀN USD</th><th>SỐ TOKEN</th><th>LÝ DO</th><th>CHỮ KÝ THAM CHIẾU</th></tr></thead><tbody id="trades"></tbody></table></div>
 <div class="ledger-summary"><div>PNL đã thực hiện <b id="realized">$0.00</b></div><div>PNL chưa thực hiện <b id="unrealized">$0.00</b></div><div>Vị thế đã đóng <b id="closed">0</b></div></div>
 </section>
-<section class="panel"><div class="panelhead"><div><small>05 / SCENARIO HISTORY</small><h2>Lịch sử các lượt replay</h2></div><span class="tag">ĐỘC LẬP · KHÔNG CỘNG DỒN</span></div>
+<section class="panel" id="historyPanel"><div class="panelhead"><div><small>05 / SCENARIO HISTORY</small><h2>Lịch sử các lượt replay</h2></div><div class="history-actions"><span class="tag">ĐỘC LẬP · KHÔNG CỘNG DỒN</span><button id="clearHistory" class="ghost">Xóa lịch sử trên máy này</button></div></div><p class="subnote" id="historyNotice">Lưu tối đa 20 lượt hoàn thành trong trình duyệt này. Không lưu thông tin ví.</p>
 <div class="tablewrap"><table><thead><tr><th>LƯỢT</th><th>VỐN ĐẦU</th><th>GIÁ TRỊ LỆNH</th><th>TÀI SẢN CUỐI</th><th>PNL</th><th>TRẠNG THÁI</th></tr></thead><tbody id="history"></tbody></table></div></section>
-<details class="panel data"><summary>06 / Dữ liệu chi tiết từng tick đã phát</summary><div class="tablewrap"><table><thead><tr><th>#</th><th>THỜI GIAN UTC</th><th>GIÁ TOKEN USD</th><th>TIỀN MẶT USD</th><th>TÀI SẢN USD</th></tr></thead><tbody id="observations"></tbody></table></div></details>
-<footer>QBK LAB · Không có AI agent, RPC, live trading hay giao dịch on-chain trong bản replay này. Dữ liệu chỉ gồm một token và cửa sổ lịch sử ngắn. Stop loss không đảm bảo giá khớp.</footer>
-</main></div></body></html>
+<details class="panel data pro-only"><summary>06 / Dữ liệu chi tiết từng tick đã phát</summary><div class="tablewrap"><table><thead><tr><th>#</th><th>THỜI GIAN UTC</th><th>GIÁ TOKEN USD</th><th>TIỀN MẶT USD</th><th>TÀI SẢN USD</th></tr></thead><tbody id="observations"></tbody></table></div></details>
+<section class="panel roadmap-panel"><div class="panelhead"><div><small>07 / CAPABILITIES</small><h2>Hệ thống làm được gì?</h2></div><span class="tag">TRẠNG THÁI THỰC</span></div><div class="capgrid"><div><b>Paper replay</b><span class="cap-ok">Khả dụng</span><p>Dữ liệu một token lịch sử; mô phỏng phí và PnL.</p></div><div><b>Kết nối ví</b><span class="cap-ok">Chỉ đọc địa chỉ</span><p>Ví Solana tương thích Wallet Standard, không ký lệnh.</p></div><div><b>Thị trường trực tiếp</b><span class="cap-off">Chưa tích hợp</span><p>Không có radar, giá realtime hoặc giao dịch 24/7.</p></div><div><b>AI / Rug Detector</b><span class="cap-off">Chưa tích hợp</span><p>Chưa có phân tích AI hoặc xác thực độ an toàn token.</p></div></div></section><footer>QBK LAB · Không có AI agent, RPC, live trading hay giao dịch on-chain trong bản replay này. Dữ liệu chỉ gồm một token và cửa sổ lịch sử ngắn. Stop loss không đảm bảo giá khớp.</footer>
+</main></div>
+<dialog id="walletDialog" class="modal" aria-labelledby="walletTitle"><div class="modalhead"><div><small>UNIVERSAL WALLET · READ ONLY</small><h2 id="walletTitle">Kết nối ví Solana</h2></div><button class="ghost" data-close="walletDialog" aria-label="Đóng">×</button></div><p class="modal-note">Ứng dụng chỉ nhận địa chỉ công khai. Không nhập seed phrase, private key, không ký giao dịch. Kết nối không cấp quyền chi tiêu.</p><div id="walletList" class="wallet-list"></div><p id="walletMessage" role="status" class="modal-note"></p><div id="accountBox" hidden><label for="walletAccount">Tài khoản Solana</label><select id="walletAccount"></select><code id="walletAddress" class="full-address"></code><p class="modal-note">Số dư on-chain chưa tích hợp. Ví này tách biệt với vốn ảo.</p><button id="walletDisconnect" class="ghost">Ngắt kết nối</button></div><details class="wallet-manual"><summary>Không có extension? Xem địa chỉ công khai</summary><p class="modal-note">Nhập địa chỉ Solana để hiển thị trong phiên hiện tại. Đây không phải kết nối hay xác minh sở hữu ví.</p><form id="watchForm"><label>Địa chỉ công khai<input id="watchAddress" autocomplete="off" spellcheck="false" maxlength="44" required></label><button class="ghost" type="submit">Thêm địa chỉ theo dõi</button></form><p id="watchError" class="error" role="alert" hidden></p></details></dialog>
+<dialog id="helpDialog" class="modal" aria-labelledby="helpTitle"><div class="modalhead"><div><small>QBK HELP CENTER</small><h2 id="helpTitle">Hướng dẫn dành cho người mới</h2></div><button class="ghost" data-close="helpDialog" aria-label="Đóng">×</button></div><ol class="steps"><li><b>Chọn vốn ảo.</b> Ví dụ mặc định 2.000 USD; không cần nạp tiền.</li><li><b>Chạy mô phỏng.</b> Quan sát tín hiệu mua, bán và biểu đồ theo từng điểm lịch sử.</li><li><b>Đọc kết quả.</b> Xem tài sản cuối, lãi/lỗ sau phí và sổ lệnh. Tải JSON nếu muốn lưu.</li></ol><div class="faq"><details open><summary>Bot đang giao dịch tiền thật không?</summary><p>Không. Tất cả giao dịch trong bản này đều là mô phỏng. Kết nối ví chỉ đọc địa chỉ.</p></details><details><summary>Tại sao vừa mua đã lỗ?</summary><p>Phí, tác động giá, slippage và chi phí bán giả định làm giảm giá trị thanh lý ngay cả khi giá tham chiếu không đổi.</p></details><details><summary>Bot chọn token này vì sao?</summary><p>Đây là token có dữ liệu lịch sử trong bộ kiểm thử. Engine mua theo điểm đầu tiên, không phải tín hiệu AI.</p></details><details><summary>Stop loss có đảm bảo chỉ lỗ 10%?</summary><p>Không. Ngưỡng chỉ kích hoạt thoát; giá khớp ở điểm tiếp theo có thể bất lợi hơn.</p></details><details><summary>Tắt trình duyệt thì bot có chạy không?</summary><p>Không. Phiên phát lại chạy trong trình duyệt. Lịch sử hoàn thành được lưu cục bộ nếu trình duyệt cho phép.</p></details><details><summary>Những ví nào dùng được?</summary><p>Ví hoặc trình duyệt ví Solana có đăng ký Wallet Standard được phát hiện tự động. Chưa xác nhận từng extension, ví cứng hay kết nối QR bằng thiết bị thật.</p></details><details><summary>Khi nào có giao dịch tự động?</summary><p>Chế độ tiền thật đang khóa. Cần dữ liệu trực tiếp, cơ chế ký, kiểm soát ngân sách và kiểm định bảo mật trước.</p></details></div></dialog>
+</body></html>

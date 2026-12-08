@@ -37,6 +37,10 @@ def main():
                                 reduced_motion="no-preference", accept_downloads=True)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(url)
+        expect(page.locator("#basicMode")).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("[name=fee_rate]")).not_to_be_visible()
+        page.locator("#proMode").click()
+        expect(page.locator("[name=fee_rate]")).to_be_visible()
         expect(page.locator("#equity")).to_have_text("$2,000.00")
         page.locator("#run").click()
         expect(page.locator("#tick")).to_have_text("1 / 22 quan sát")
@@ -90,6 +94,10 @@ def main():
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), "Mobile horizontal overflow"
         page.screenshot(path=str(OUT / "05-mobile.png"), full_page=True)
         assert not errors, errors
+        page.reload()
+        expect(page.locator("#history tr")).to_have_count(2)
+        expect(page.locator("#basicMode")).to_have_attribute("aria-pressed", "true")
+        print("Basic/Pro views and local history reload verified", flush=True)
         print("Both exported reports exactly equal Python engine results; no page errors", flush=True)
         print("RUN 1", default["final_equity_usd"], default["pnl_usd"], flush=True)
         print("RUN 2", expected["final_equity_usd"], expected["pnl_usd"], flush=True)

@@ -128,7 +128,13 @@ def replay(mint, ticks, s):
         drawdown = max(drawdown, (peak - equity) / peak)
         curve.append({"index": i, "timestamp": utc(tick.timestamp),
                       "mid_usd": tick.price(s.sol_usd),
-                      "equity_usd": equity, "cash_usd": cash})
+                      "equity_usd": equity, "cash_usd": cash,
+                      "pnl_usd": equity - s.capital,
+                      "return_pct": (equity / s.capital - ONE) * 100,
+                      "max_drawdown_pct": drawdown * 100,
+                      "realized_pnl_usd": cash - s.capital if closed else ZERO,
+                      "unrealized_pnl_usd": ZERO if closed else equity - s.capital,
+                      "open_positions": int(not closed), "closed_positions": int(closed)})
         if i == 0 or closed:
             continue
         change = (liquidation - cost) / cost

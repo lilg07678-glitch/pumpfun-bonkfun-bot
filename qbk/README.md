@@ -26,3 +26,22 @@ observations are not evidence of profitability. The model ignores real
 liquidity, failed fills, rent, taxes, latency and competing trades.
 
 Browser E2E workflow uses Playwright and screenshots; check GitHub Actions.
+
+
+## UX 2.0
+
+Basic mode opens by default. Pro reveals fee, price chart and per-tick details.
+Use the one-click 2,000 USD historical demo or the budget examples. Stop replay
+freezes the current simulated position without creating a sell; reset starts
+a new scenario. Scenario summaries (up to 20) persist in local browser storage.
+The help center and status descriptions do not use an AI model.
+
+Read-only wallet discovery uses the Wallet Standard window registration
+protocol (https://github.com/wallet-standard/wallet-standard). Only wallets
+advertising a Solana chain and standard:connect appear. The application asks
+to connect only after user click, receives public account addresses and
+never invokes signing features. An optional public address viewer does not
+verify ownership. Addresses are kept in browser memory only. No on-chain
+balance queries, WalletConnect QR, custom hardware adapters, live execution,
+or unattended authorization are implemented. Individual real wallets and
+hardware require separate testing. Do not enter secrets.
