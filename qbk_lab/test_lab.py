@@ -1,6 +1,7 @@
 """Real Chromium acceptance test using actual pilot archive and live isolated Docker workers."""
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -65,6 +66,8 @@ def main():
                     time.sleep(.2)
                 assert inspected is not None,"Could not inspect three running workers"
                 networks=[]
+                image=json.loads(subprocess.check_output(["docker","image","inspect","qbk-lab:local"],text=True))[0]
+                image_env=dict(v.split("=",1) for v in image["Config"]["Env"])
                 for c in inspected:
                     h=c["HostConfig"]
                     assert h["ReadonlyRootfs"] and not h["Privileged"] and h["IpcMode"]=="none"
@@ -72,7 +75,13 @@ def main():
                     assert not h.get("Binds") and not h.get("PortBindings")
                     assert not any(m["Type"] in {"bind","volume"} for m in c.get("Mounts",[]))
                     n=list(c["NetworkSettings"]["Networks"]);assert len(n)==1;networks+=n
-                    assert not any(any(secret in v.split("=",1)[0].upper() for secret in ("TOKEN","KEY","SECRET","PASSWORD")) for v in c["Config"]["Env"])
+                    actual_env=dict(v.split("=",1) for v in c["Config"]["Env"])
+                    assert actual_env==image_env, "Container inherited host environment"
+                    for name,v in actual_env.items():
+                        if name=="GPG_KEY":
+                            assert re.fullmatch(r"[0-9a-fA-F]{40}",v), "Expected public Python signing-key fingerprint"
+                        else:
+                            assert not any(word in name.upper() for word in ("TOKEN","KEY","SECRET","PASSWORD")), "Unexpected credential-like variable"
                 assert len(set(networks))==3
                 print("ISOLATION PASS: 3 running containers, distinct networks, read-only, no shared mounts, ports or secret environment variables",flush=True)
                 page.wait_for_timeout(5000)
