@@ -10,8 +10,7 @@ has a positive validation outcome and closed trade, it remains in cash.
 Failed source access is recorded, never replaced by fake quotes.
 
 This is **algorithmic bounded-source research**, not an unrestricted Internet
-browsing or generative AI agent. Data universe is BONK and WIF canonical Solana
-mints. Quotes are public API snapshots with receive time; venue tick time is
+browsing or generative AI agent. Data universe is BONK, WIF and POPCAT Solana mints, with SOL/USDC quote assets. Quotes are public API snapshots with receive time; venue tick time is
 unknown. Research uses one-minute candle closes and a $50k liquidity proxy;
 forward evaluation uses intraminute public quote snapshots. Fees and market
 impact are approximations, not executable prices. A 75-second pilot cannot
@@ -41,3 +40,7 @@ cloud pilot evidence viewer instead. Stop the server with Ctrl+C; stop the
 trials first. Local JSONL reports stored under ~/.qbk-lab/<run-id>, export
 from each card. Keep port private. No background service after Codespaces
 sleeps. The archived cloud button never represents an active live run.
+
+## Protocol revision 2
+
+Retains original pilot evidence. Requests up to 600 recent closed minute candles and provider-supplied empty intervals, adds POPCAT, requires a completed training round trip before validation, and requires a distinct public response hash for fills (30s pending expiration). Protocol changes after pilot 1, not a blind repeat. Cloud pilot 2 uses 120 seconds. No target-profit or trade-count override.

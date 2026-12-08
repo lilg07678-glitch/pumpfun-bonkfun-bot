@@ -1,0 +1,10 @@
+{
+  "run_id": 48104071269,
+  "source_commit": "05f197ae9e4c58ae68c65e1d6eb20b9077f384b2",
+  "source": "Exact JSON event lines recovered from each independent job log",
+  "jobs": {
+    "A": 147610898772,
+    "B": 147610899582,
+    "C": 147610899498
+  }
+}

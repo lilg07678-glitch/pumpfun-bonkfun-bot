@@ -16,8 +16,10 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHand
 MINTS = {
     "BONK": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
     "WIF": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    "POPCAT": "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
 }
 FAMILIES = {"A": "momentum", "B": "mean_reversion", "C": "breakout"}
+QUOTE_MINTS = {"So11111111111111111111111111111111111111112", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"}
 DEX = "https://api.dexscreener.com"
 GECKO = "https://api.geckoterminal.com/api/v2"
 CAPITAL = D("2000")
@@ -81,7 +83,7 @@ def normalize_pair(row):
     if row.get("chainId") != "solana":
         raise ValueError("wrong chain")
     mint = row["baseToken"]["address"]
-    if mint not in MINTS.values() or not valid_address(row.get("pairAddress")):
+    if mint not in MINTS.values() or row.get("quoteToken", {}).get("address") not in QUOTE_MINTS or not valid_address(row.get("pairAddress")):
         raise ValueError("unrecognized base token or pair")
     price, liq = dec(row["priceUsd"]), dec(row["liquidity"]["usd"])
     if price <= 0 or liq <= 0:
@@ -113,7 +115,7 @@ def discover():
 
 def history(pair):
     url = (GECKO + "/networks/solana/pools/" + pair["pair"] +
-           "/ohlcv/minute?aggregate=1&limit=180&currency=usd&token=" + pair["mint"])
+           "/ohlcv/minute?aggregate=1&limit=600&include_empty_intervals=true&currency=usd&token=" + pair["mint"])
     raw, meta = get_json(url)
     latest_closed = int(meta["received_unix"]//60)*60-60
     by_time = {}
@@ -201,7 +203,7 @@ def backtest(rows,cfg,start,end):
         equity=cash+(sell(p,hist_liq,qty) if qty else 0);peak=max(peak,equity);dd=max(dd,(peak-equity)/peak)
         if qty:
             if exit_reason(sell(p,hist_liq,qty),cost,ts-entered,cfg):pending="SELL"
-        elif signal(prices[:i+1],cfg):pending="BUY"
+        elif signal(prices[max(0,i-cfg["window"]):i+1],cfg):pending="BUY"
     equity=cash+(sell(prices[end-1],hist_liq,qty) if qty else 0)
     return {"pnl":equity-CAPITAL,"drawdown_pct":dd*100,"closed":trades,"open":bool(qty)}
 
@@ -214,7 +216,7 @@ def choose(family,datasets):
         for cfg in variants(family):
             train=backtest(rows,cfg,cfg["window"]+1,split)
             score=train["pnl"]-train["drawdown_pct"]*D(".5")
-            candidates.append((score,cfg,train))
+            if train["closed"]>=1:candidates.append((score,cfg,train))
         for _,cfg,train in sorted(candidates,key=lambda x:x[0],reverse=True)[:3]:
             val=backtest(rows,cfg,split,len(rows))
             finalists.append({"pair":pair,"config":cfg,"train":train,"validation":val,
@@ -246,7 +248,8 @@ class Trial:
         self.cash=CAPITAL;self.qty=D(0);self.cost=D(0);self.realized=D(0)
         self.last_value=D(0);self.peak=CAPITAL;self.dd=D(0);self.entered=0
         self.trades=0;self.closed=0;self.wins=0;self.samples=0;self.errors=0;self.last_quote_at=None;self.last_equity=CAPITAL
-        self.pending=None;self.done=False;self.started=utc();self.frozen=None;self.last_mark_known=True
+        self.pending=None;self.pending_at=None;self.done=False;self.started=utc();self.frozen=None;self.last_mark_known=True
+        self.hashes=set();self.forward={};self.duplicates=0
     def emit(self,kind,**extra):
         self.emit_fn({"agent":self.agent,"kind":kind,"at":utc(),**extra})
     def state(self):
@@ -255,7 +258,7 @@ class Trial:
                 "unrealized":self.last_value-self.cost if self.qty else D(0),
                 "drawdown_pct":self.dd*100,"position_open":bool(self.qty),
                 "trades":self.trades,"closed":self.closed,"wins":self.wins,
-                "samples":self.samples,"errors":self.errors,"last_quote_at":self.last_quote_at,
+                "samples":self.samples,"distinct_payloads":len(self.hashes),"duplicates":self.duplicates,"errors":self.errors,"last_quote_at":self.last_quote_at,
                 "mark_known":self.last_mark_known,"pending":self.pending}
     def finish(self,status,reason):
         self.done=True
@@ -265,7 +268,9 @@ class Trial:
                   budget=CAPITAL,order=ORDER,fee_each_side=FEE,slippage_each_side=SLIP,
                   network_usd=NETWORK,poll_seconds=POLL,requested_seconds=self.seconds,
                   limitations=["Algorithmic research, not a generative AI or unrestricted web browser.",
-                  "Bounded public APIs and fixed verified-mint universe; no peer input.",
+                  "Bounded public APIs and fixed mint universe; no peer input.",
+                  "Provider-supplied empty candle intervals are allowed; no local synthetic candles.",
+                  "Repeated response hashes cannot create fills; pending signals expire after 30 seconds.",
                   "Historical validation uses constant $50k liquidity proxy; not a real fill.",
                   "Quote receipt time, not exchange tick timestamp; source may cache.",
                   "No signing, real funds, or guaranteed exit."])
@@ -305,7 +310,7 @@ class Trial:
                 # Keep actual receive time and explicitly mark absent venue timestamp.
                 self.on_quote(q,meta,rows,cfg)
             except Exception as exc:
-                self.errors+=1;self.pending=None
+                self.errors+=1;self.pending=None;self.pending_at=None
                 if self.qty:self.last_mark_known=False
                 self.emit("error",phase="live_quote",message=str(exc)[:300],**self.state())
             delay=min(POLL-(time.monotonic()-cycle),deadline-time.monotonic())
@@ -322,9 +327,18 @@ class Trial:
         if time.time()-ts>30 or p<=0 or liq<=0:
             raise ValueError("stale or invalid quote")
         self.last_quote_at=meta["received_at"];self.samples+=1
-        # Fill only on a new successful observation after the signal; low liquidity
-        # cancels entries and prevents invented sells.
-        action=self.pending;self.pending=None
+        h=meta["sha256"]
+        duplicate=h in self.hashes
+        self.hashes.add(h)
+        if duplicate:
+            self.duplicates+=1
+            if self.pending_at is not None and ts-self.pending_at>30:self.pending=None;self.pending_at=None
+            self.emit("snapshot",symbol=q["symbol"],pool=q["pair"],quote=q,source=meta,
+                      venue_timestamp=None,duplicate_payload=True,compute_ms=round((time.monotonic()-start)*1000,3),**self.state())
+            return
+        # Fill only on a distinct successful response after the signal.
+        action=self.pending if self.pending_at is not None and 0<=ts-self.pending_at<=30 else None
+        self.pending=None;self.pending_at=None
         if liq>=MIN_LIQ and action=="BUY" and not self.qty and cfg:
             self.qty,self.cost=buy(p,liq,self.cash);self.cash-=self.cost;self.entered=ts;self.trades+=1
             self.emit("trade",side="BUY",symbol=q["symbol"],pool=q["pair"],price=p,quantity=self.qty,cash_change=-self.cost,reason="prior_observation_signal",source=meta)
@@ -339,22 +353,24 @@ class Trial:
             self.last_value=sell(p,liq,self.qty) if self.qty else D(0)
             self.last_equity=self.cash+self.last_value;self.peak=max(self.peak,self.last_equity)
             self.dd=max(self.dd,(self.peak-self.last_equity)/self.peak)
+        minute=int(ts//60)*60
+        self.forward[minute]=p
+        self.forward={t:v for t,v in self.forward.items() if t>=minute-3600}
         if cfg and self.last_mark_known and liq>=MIN_LIQ:
             if self.qty:
                 reason=exit_reason(self.last_value,self.cost,ts-self.entered,cfg)
-                if reason:self.pending="SELL:"+reason
+                if reason:self.pending="SELL:"+reason;self.pending_at=ts
             else:
                 # Each forward quote is evaluated against historical closes and
                 # completed minutes observed in this worker only.
-                if not hasattr(self,"forward"):self.forward={}
-                minute=int(ts//60)*60
-                self.forward[minute]=p
                 historical={r[0]:r[4] for r in rows}
                 historical.update({t:v for t,v in self.forward.items() if t<minute})
-                seq=[v for t,v in sorted(historical.items()) if t<minute]+[p]
-                if signal(seq,cfg):self.pending="BUY"
+                times=range(minute-cfg["window"]*60,minute,60)
+                if all(t in historical for t in times):
+                    seq=[historical[t] for t in times]+[p]
+                    if signal(seq,cfg):self.pending="BUY";self.pending_at=ts
         self.emit("snapshot",symbol=q["symbol"],pool=q["pair"],quote=q,source=meta,
-                  venue_timestamp=None,compute_ms=round((time.monotonic()-start)*1000,3),**self.state())
+                  venue_timestamp=None,duplicate_payload=False,compute_ms=round((time.monotonic()-start)*1000,3),**self.state())
 
 
 def main():
