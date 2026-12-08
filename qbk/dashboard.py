@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import asdict
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -21,22 +21,28 @@ FIELDS = {
 
 
 def simulate(data):
-    if not isinstance(data, dict) or set(data) - (set(FIELDS) | {"max_hold_seconds"}):
-        raise ValueError("Unknown or invalid settings")
-    values = asdict(Settings())
-    for key, (low, high) in FIELDS.items():
-        if key in data:
-            v = number(data[key])
-            if not Decimal(low) <= v <= Decimal(high):
-                raise ValueError(f"{key}: must be between {low} and {high}")
-            values[key] = v
-    if "max_hold_seconds" in data:
-        v = number(data["max_hold_seconds"])
-        if not 1 <= v <= 86400 or v != v.to_integral_value():
-            raise ValueError("Hold time must be a whole number of seconds (1-86400)")
-        values["max_hold_seconds"] = int(v)
-    mint, ticks = load_ticks(FIXTURE)
-    return replay(mint, ticks, Settings(**values))
+    # Decimal contexts are thread-local; HTTP requests must match the CLI.
+    with localcontext() as context:
+        context.prec = 40
+        if not isinstance(data, dict) or set(data) - (set(FIELDS) | {"max_hold_seconds"}):
+            raise ValueError("Unknown or invalid settings")
+        values = asdict(Settings())
+        for key, (low, high) in FIELDS.items():
+            if key in data:
+                v = number(data[key])
+                if not Decimal(low) <= v <= Decimal(high):
+                    raise ValueError(f"{key}: must be between {low} and {high}")
+                values[key] = v
+        if "max_hold_seconds" in data:
+            v = number(data["max_hold_seconds"])
+            if not 1 <= v <= 86400 or v != v.to_integral_value():
+                raise ValueError("Hold time must be a whole number of seconds (1-86400)")
+            values["max_hold_seconds"] = int(v)
+        # Canonicalize equivalent input spellings (0.10 vs 0.1).
+        for key in FIELDS:
+            values[key] = Decimal(format(values[key].normalize(), 'f'))
+        mint, ticks = load_ticks(FIXTURE)
+        return replay(mint, ticks, Settings(**values))
 
 
 class Handler(BaseHTTPRequestHandler):
