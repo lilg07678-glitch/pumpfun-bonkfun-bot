@@ -1,0 +1,33 @@
+name: QBK Paper Replay
+on:
+  push:
+    branches: [qbk/offline-test]
+    paths:
+      - 'qbk/**'
+      - '.github/workflows/qbk-paper-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paper:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Paper unit tests without network or credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs \
+            env -i PATH=/usr/bin:/bin PYTHONUNBUFFERED=1 \
+            /usr/bin/python3 qbk/test_qbk_paper.py
+      - name: Replay recorded reserves with 2000 virtual USD
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs \
+            env -i PATH=/usr/bin:/bin PYTHONUNBUFFERED=1 \
+            /usr/bin/python3 qbk/qbk_paper.py --capital 2000 --report "$RUNNER_TEMP/qbk-paper-report.json"
