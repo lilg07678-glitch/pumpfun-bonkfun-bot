@@ -1,0 +1,50 @@
+name: QBK Offline Regression
+
+on:
+  push:
+    branches: [qbk/offline-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout fork without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify upstream baseline and prepare environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          git log -1 --format='%H %s'
+          git rev-parse HEAD
+          test -f uv.lock
+          test -f tests/regression/run_all.py
+          if ! command -v uv >/dev/null; then
+            python3 -m venv "$RUNNER_TEMP/qbk-tools"
+            "$RUNNER_TEMP/qbk-tools/bin/python" -m pip install uv
+            echo "$RUNNER_TEMP/qbk-tools/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Install locked dependencies (no wallet or RPC credentials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv --version
+          uv sync --locked --no-dev
+          .venv/bin/python --version
+      - name: Run regression suite with network disabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          clean_home=$(mktemp -d)
+          trap 'rm -rf "$clean_home"' EXIT
+          # Fail closed if the runner cannot create a network namespace.
+          # No repository secrets or wallet keys are passed to the test process.
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs \
+            env -i HOME="$clean_home" PATH=/usr/bin:/bin PYTHONUNBUFFERED=1 \
+            "$PWD/.venv/bin/python" tests/regression/run_all.py
