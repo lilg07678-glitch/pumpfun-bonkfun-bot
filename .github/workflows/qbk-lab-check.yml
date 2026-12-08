@@ -1,0 +1,41 @@
+name: QBK Lab UI and Isolation
+on:
+  push:
+    branches: [qbk/offline-test]
+    paths:
+      - 'qbk_lab/**'
+      - '.github/workflows/qbk-lab-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Offline worker invariants
+        run: |
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs \
+            env -i PATH=/usr/bin:/bin PYTHONUNBUFFERED=1 python3 qbk_lab/test_worker.py
+      - name: Build independent worker image
+        run: docker build -t qbk-lab:local qbk_lab
+      - name: Install Chromium test runtime
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qbk-lab-test"
+          "$RUNNER_TEMP/qbk-lab-test/bin/python" -m pip install playwright==1.56.0
+          "$RUNNER_TEMP/qbk-lab-test/bin/python" -m playwright install chromium
+      - name: Real browser with independent live Docker trials
+        run: |
+          env -i PATH="$PATH" HOME="$HOME" PYTHONUNBUFFERED=1 QBK_LAB_ARTIFACTS="$RUNNER_TEMP/qbk-lab-ui" \
+            "$RUNNER_TEMP/qbk-lab-test/bin/python" qbk_lab/test_lab.py
+      - name: Upload real UI and experiment evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qbk-lab-ui-evidence
+          path: ${{ runner.temp }}/qbk-lab-ui/
+          if-no-files-found: warn
+          retention-days: 7
