@@ -37,7 +37,7 @@ jobs:
           uv --version
           uv sync --locked --no-dev
           .venv/bin/python --version
-      - name: Run regression suite with network disabled
+      - name: Run regression suite with isolated loopback only
         shell: bash
         run: |
           set -euo pipefail
@@ -45,6 +45,6 @@ jobs:
           trap 'rm -rf "$clean_home"' EXIT
           # Fail closed if the runner cannot create a network namespace.
           # No repository secrets or wallet keys are passed to the test process.
-          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs \
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv "$@"' bash --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs \
             env -i HOME="$clean_home" PATH=/usr/bin:/bin PYTHONUNBUFFERED=1 \
             "$PWD/.venv/bin/python" tests/regression/run_all.py
