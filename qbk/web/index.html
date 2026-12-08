@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><title>QBK | Paper Trading Terminal</title>
+<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body><div class="shell">
+<header><div class="brand"><div class="logo">Q<span>.</span></div><div><h1>QBK <span>TERMINAL</span></h1><small>SOLANA / PUMP.FUN · REPLAY LAB</small></div></div>
+<div class="header-right"><div class="pill"><i></i>PAPER ONLY</div><div id="status" class="status" role="status">SẴN SÀNG</div><button id="sound" class="ghost" aria-pressed="false">Âm thanh: Tắt</button></div></header>
+<div class="notice"><b>HISTORICAL REPLAY</b><span> Dữ liệu ghi lại, không phải thị trường trực tiếp. Không ví, không lệnh thật.</span></div>
+<main>
+<section class="metrics">
+<article class="metric"><small>VỐN BAN ĐẦU</small><strong id="capital">$2,000.00</strong><span>USD mô phỏng</span></article>
+<article class="metric primary"><small>TỔNG TÀI SẢN</small><strong id="equity">$2,000.00</strong><span id="cash">Tiền mặt $2,000.00</span></article>
+<article class="metric"><small>PNL SAU PHÍ</small><strong id="pnl">$0.00</strong><span id="return">0.0000%</span></article>
+<article class="metric"><small>MAX DRAWDOWN</small><strong id="drawdown">0.0000%</strong><span>So với đỉnh vốn</span></article>
+</section>
+<div class="work">
+<section class="panel charts">
+<div class="panelhead"><div><small>01 / EQUITY MONITOR</small><h2>Biểu đồ tài sản</h2></div><span class="tag" id="positions">0 VỊ THẾ</span></div>
+<div class="market"><span>Token lịch sử</span><code id="mint">—</code><span id="timestamp">—</span></div>
+<div class="chart-box"><svg id="equityChart" class="chart" viewBox="0 0 800 250" role="img" aria-label="Biểu đồ tổng tài sản"></svg></div>
+<div class="chartfoot"><span id="tick">0 / 0 quan sát</span><span>USD · trục X: thứ tự quan sát</span></div>
+<div class="price-head"><h3>Giá token tham chiếu</h3><b id="price">—</b></div>
+<div class="chart-box short"><svg id="priceChart" class="chart" viewBox="0 0 800 165" role="img" aria-label="Biểu đồ giá token tham chiếu"></svg></div>
+<progress id="progress" value="0" max="1" aria-label="Tiến độ replay"></progress>
+<div class="play"><button id="pause" class="ghost" disabled>Tạm dừng</button><button id="step" class="ghost" disabled>+1 tick</button><button id="reset" class="ghost">Đặt lại</button><label>Tốc độ <select id="speed"><option value="1200">0.5×</option><option value="600" selected>1×</option><option value="300">2×</option><option value="120">5×</option></select></label></div>
+</section>
+<aside class="panel config">
+<div class="panelhead"><div><small>02 / RISK CONTROL</small><h2>Cấu hình mô phỏng</h2></div><span class="tag">1 VỊ THẾ</span></div>
+<form id="settings"><div class="formgrid">
+<label>Vốn ảo (USD)<input name="capital" type="number" min="1" max="1000000" step="0.01" value="2000" required></label>
+<label>Mỗi lệnh (USD)<input name="order_usd" type="number" min="0.01" step="0.01" value="20" required></label>
+<label>Stop loss (%)<input name="stop_loss" type="number" min="0.1" max="99" step="0.1" value="10" required></label>
+<label>Take profit (%)<input name="take_profit" type="number" min="0.1" max="1000" step="0.1" value="15" required></label>
+<label>Phí mỗi chiều (%)<input name="fee_rate" type="number" min="0" max="20" step="0.01" value="1" required></label>
+<label>Slippage mỗi chiều (%)<input name="slippage_rate" type="number" min="0" max="50" step="0.01" value="0.5" required></label>
+<label>Giá SOL giả định (USD)<input name="sol_usd" type="number" min="0.01" step="0.01" value="150" required></label>
+<label>Phí mạng mỗi lệnh (USD)<input name="network_usd" type="number" min="0" max="100" step="0.001" value="0.01" required></label>
+<label class="wide">Giữ tối đa (giây lịch sử)<input name="max_hold_seconds" type="number" min="1" max="86400" step="1" value="30" required></label>
+</div><p class="subnote">Giới hạn lệnh: 5% vốn ban đầu. Các mức phí và tỷ giá là giả định kỹ thuật.</p>
+<button id="run" class="primary-button" type="submit">▶ CHẠY PAPER REPLAY</button>
+<p id="error" class="error" role="alert" hidden></p></form>
+<div class="signal-title"><span>03 / EVENT MONITOR</span><span class="tag" id="eventCount">0 SỰ KIỆN</span></div>
+<div id="signal" class="signal" data-kind="idle" role="status"><span id="signalIcon">◎</span><div><b id="signalTitle">Đang chờ</b><p id="signalText">Chọn cấu hình và chạy replay.</p></div></div>
+<div id="events" class="events" aria-label="Nhật ký cảnh báo"></div>
+</aside>
+</div>
+<section class="panel ledger"><div class="panelhead"><div><small>04 / TRADE LEDGER</small><h2>Sổ lệnh mô phỏng</h2></div><button id="export" class="ghost" disabled>Tải báo cáo JSON</button></div>
+<div class="tablewrap"><table><thead><tr><th>THỜI GIAN UTC</th><th>LOẠI</th><th>DÒNG TIỀN USD</th><th>SỐ TOKEN</th><th>LÝ DO</th><th>CHỮ KÝ THAM CHIẾU</th></tr></thead><tbody id="trades"></tbody></table></div>
+<div class="ledger-summary"><div>PNL đã thực hiện <b id="realized">$0.00</b></div><div>PNL chưa thực hiện <b id="unrealized">$0.00</b></div><div>Vị thế đã đóng <b id="closed">0</b></div></div>
+</section>
+<section class="panel"><div class="panelhead"><div><small>05 / SCENARIO HISTORY</small><h2>Lịch sử các lượt replay</h2></div><span class="tag">ĐỘC LẬP · KHÔNG CỘNG DỒN</span></div>
+<div class="tablewrap"><table><thead><tr><th>LƯỢT</th><th>VỐN ĐẦU</th><th>GIÁ TRỊ LỆNH</th><th>TÀI SẢN CUỐI</th><th>PNL</th><th>TRẠNG THÁI</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<details class="panel data"><summary>06 / Dữ liệu chi tiết từng tick đã phát</summary><div class="tablewrap"><table><thead><tr><th>#</th><th>THỜI GIAN UTC</th><th>GIÁ TOKEN USD</th><th>TIỀN MẶT USD</th><th>TÀI SẢN USD</th></tr></thead><tbody id="observations"></tbody></table></div></details>
+<footer>QBK LAB · Không có AI agent, RPC, live trading hay giao dịch on-chain trong bản replay này. Dữ liệu chỉ gồm một token và cửa sổ lịch sử ngắn. Stop loss không đảm bảo giá khớp.</footer>
+</main></div></body></html>
