@@ -1,0 +1,48 @@
+name: QBK Independent Live Paper Pilot
+on:
+  push:
+    branches: [qbk/offline-test]
+    paths:
+      - 'qbk_lab/worker.py'
+      - '.github/workflows/qbk-live-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiment:
+    name: Independent experiment ${{ matrix.agent }}
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [A, B, C]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run independent live public-data research and paper experiment
+        env:
+          AGENT: ${{ matrix.agent }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/qbk-live"
+          env -i PATH=/usr/bin:/bin PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+            python3 qbk_lab/worker.py --agent "$AGENT" --seconds 75 \
+            | tee "$RUNNER_TEMP/qbk-live/$AGENT.jsonl"
+          python3 - "$RUNNER_TEMP/qbk-live/$AGENT.jsonl" <<'PY'
+          import json,sys
+          rows=[json.loads(s) for s in open(sys.argv[1])]
+          assert rows and rows[-1]["kind"]=="complete"
+          print("QBK LIVE FINAL "+json.dumps(rows[-1]))
+          for row in rows:
+              if row["kind"]=="strategy":
+                  print("QBK LIVE STRATEGY "+json.dumps({k:row[k] for k in ("agent","status","family","selected","variants_tested","research_compute_ms")}))
+          PY
+      - name: Upload experiment evidence (separate VM and artifact)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qbk-live-agent-${{ matrix.agent }}
+          path: ${{ runner.temp }}/qbk-live/
+          retention-days: 7
