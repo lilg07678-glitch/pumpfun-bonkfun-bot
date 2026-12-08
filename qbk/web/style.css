@@ -19,3 +19,22 @@
 @media(max-width:940px){.welcome{grid-template-columns:1fr;gap:16px}.modecard{border-left:0;border-top:1px solid #34564d;padding:14px 0 0}.overview-strip{grid-template-columns:1fr 1fr}.overview-strip>div:first-child{grid-column:1/-1;border-bottom:1px solid var(--line)}.overview-strip>div:nth-child(2){border-left:0}.navlinks{gap:10px}}
 @media(max-width:540px){.welcome{padding:15px}.nav2{gap:7px}.navlinks{order:3;width:100%;justify-content:space-between}.welcome-actions .primary-button{width:100%}.overview-strip>div{padding:10px}.capgrid{grid-template-columns:1fr}.wallet-button{max-width:130px}.history-actions{justify-content:flex-start}}
 @media(prefers-reduced-motion:reduce){.modal[open]{animation:none!important}}
+
+/* QBK 2.1: fixed-size chart layers, transform/opacity effects, bounded paints. */
+.chart-stage{position:relative;width:100%;aspect-ratio:800/250;overflow:hidden;isolation:isolate}
+.chart-stage[data-chart-kind=price]{aspect-ratio:800/165}
+.chart-stage canvas,.chart-stage .chart-markers{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+.chart-stage .chart-markers{overflow:hidden}
+.chart-stage .chart-markers .new-marker{will-change:transform,opacity}
+.fps-chip{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--cyan)}
+.fps-chip.good{color:var(--green)}.fps-chip.slow{color:var(--amber)}
+.perf-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.perf-grid>div{background:#0b1517;border:1px solid var(--line);border-radius:7px;padding:12px;min-width:0}
+.perf-grid strong{display:block;font:700 clamp(18px,2vw,25px) ui-monospace,monospace;margin:5px 0;color:var(--green)}
+.perf-grid span{font-size:10px;color:var(--muted);display:block}
+@keyframes statusPulse{0%,100%{opacity:1}50%{opacity:.65}}
+@keyframes signalFlash{from{opacity:.7;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+.modal::backdrop{backdrop-filter:none}
+body.motion-lite *,body.motion-lite *::before,body.motion-lite *::after{animation:none!important;transition:none!important}
+@media(max-width:940px){.perf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.chart-stage .new-marker{animation:none!important}}

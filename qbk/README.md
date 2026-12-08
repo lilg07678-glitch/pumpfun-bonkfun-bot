@@ -45,3 +45,25 @@ verify ownership. Addresses are kept in browser memory only. No on-chain
 balance queries, WalletConnect QR, custom hardware adapters, live execution,
 or unattended authorization are implemented. Individual real wallets and
 hardware require separate testing. Do not enter secrets.
+
+
+## Performance 2.1
+
+Click FPS in the header to open the device's measured performance monitor.
+Canvas layers paint axes/history on data changes, with a requestAnimationFrame
+tail overlay only while a segment moves. Min/max bucket decimation keeps
+spikes and dips for larger series, without modifying Python data. DPR capped at
+2. Hidden charts are not painted. Effects use transform/opacity; reduced-motion
+preference and manual toggle disable motion. No Web Worker or WebGL is required
+for this measured workload.
+
+The monitor samples rAF callback intervals over ~2 seconds, reports mean FPS,
+p95 interval and percentage of intervals >25 ms (a late-gap proxy, not measured
+GPU dropped frames). JS drawing p95 excludes browser paint. Hidden tabs stop
+sampling. The 60 FPS target is >=58 measured FPS, p95 <=20 ms, <=1% late gaps.
+No guarantee of physical screen FPS across devices.
+
+CI runs actual replay and a separate 2-chart synthetic 10k-point stress at
+~20 updates/s for 6 seconds each. See performance.json in the workflow artifact.
+Synthetic stress is not market data. The CI regression floor is 55 FPS,
+p95 <=25 ms, late gaps <=5%; the stricter target is separately reported.

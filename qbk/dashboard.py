@@ -69,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
         assets = {"/": ("index.html", "text/html; charset=utf-8"),
                   "/app.js": ("app.js", "text/javascript; charset=utf-8"),
                   "/experience.js": ("experience.js", "text/javascript; charset=utf-8"),
+                  "/performance.js": ("performance.js", "text/javascript; charset=utf-8"),
                   "/style.css": ("style.css", "text/css; charset=utf-8")}
         if path in assets:
             file, mime = assets[path]
