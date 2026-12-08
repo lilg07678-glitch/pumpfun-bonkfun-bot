@@ -63,7 +63,7 @@ GPU dropped frames). JS drawing p95 excludes browser paint. Hidden tabs stop
 sampling. The 60 FPS target is >=58 measured FPS, p95 <=20 ms, <=1% late gaps.
 No guarantee of physical screen FPS across devices.
 
-CI runs actual replay and a separate 2-chart synthetic 10k-point stress at
+CI runs actual replay and a separate 2-chart synthetic 10k+ visible-point stress with animated tails at
 ~20 updates/s for 6 seconds each. See performance.json in the workflow artifact.
 Synthetic stress is not market data. The CI regression floor is 55 FPS,
 p95 <=25 ms, late gaps <=5%; the stricter target is separately reported.

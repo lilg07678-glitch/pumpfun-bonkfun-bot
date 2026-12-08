@@ -13,13 +13,13 @@ OUT.mkdir(parents=True, exist_ok=True)
 MEASURE = """
 async ({duration,stress})=>{
  const perf=window.QBKPerformance;
- const synthetic=stress?Array.from({length:10000},(_,i)=>({
+ const synthetic=stress?Array.from({length:12000},(_,i)=>({
    equity_usd:2000+Math.sin(i/31)*12+Math.cos(i/3)*.5,
    mid_usd:.000005+Math.sin(i/17)*.000001
  })):null;
  let tick=0,updates=0,interval=null;
  if(stress){
-   const draw=()=>{const count=Math.min(10000,9000+(++tick)*5);perf.update("equityChart",synthetic,count,[],"equity_usd",250,2000);perf.update("priceChart",synthetic,count,[],"mid_usd",165,2000);updates++;if(updates%10===0)perf.flash(document.getElementById("signal"))};
+   const draw=()=>{const count=Math.min(12000,10000+(++tick)*5);perf.update("equityChart",synthetic,count,[],"equity_usd",250,2000);perf.update("priceChart",synthetic,count,[],"mid_usd",165,2000);updates++;if(updates%10===0)perf.flash(document.getElementById("signal"))};
    draw();interval=setInterval(draw,50);
  }
  await new Promise(r=>setTimeout(r,1000));
@@ -75,7 +75,7 @@ def main():
         stress.evaluate("""()=>{const n=document.createElement('p');n.textContent='SYNTHETIC RENDER BENCHMARK — NOT TRADE DATA';document.querySelector('.charts').prepend(n)}""")
         results["synthetic_2x10000_points_20hz"] = stress.evaluate(MEASURE, {"duration":6000,"stress":True})
         s = results["synthetic_2x10000_points_20hz"]
-        assert s["updates"] >= 100 and s["draw_frames"] >= 80
+        assert s["updates"] >= 100 and s["draw_frames"] >= 180
         assert 10 < s["canvas_points"] <= 1286
         stress.locator("#fpsChip").click()
         stress.screenshot(path=str(OUT / "11-performance-stress.png"), full_page=True)
@@ -92,7 +92,7 @@ def main():
         assert not errors, errors
         browser.close()
     server.shutdown()
-    output={"method":"Chromium headless, visible rAF callback intervals; not physical display/GPU presentation","viewport":"1440x1250 DPR 1","duration_ms_each":6000,"stress_input":"Synthetic 10,000 observations per chart, approximately 20 updates/sec, not a market feed","target":"FPS >=58, p95 <=20 ms, gaps >25 ms <=1%","results":results}
+    output={"method":"Chromium headless, visible rAF callback intervals; not physical display/GPU presentation","viewport":"1440x1250 DPR 1","duration_ms_each":6000,"stress_input":"Synthetic 10,000+ visible observations per chart (12,000 allocated), approximately 20 updates/sec with animated chart tails, not a market feed","target":"FPS >=58, p95 <=20 ms, gaps >25 ms <=1%","results":results}
     (OUT/"performance.json").write_text(json.dumps(output,indent=2)+"\n")
     print("QBK PERFORMANCE RESULTS "+json.dumps(output),flush=True)
     for name,m in results.items():

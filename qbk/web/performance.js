@@ -24,7 +24,7 @@ window.QBKPerformance=(()=>{
   function update(id,points,count,trades,key,H,initial){
     let s=charts.get(id)||attach(id,H);
     const n=Math.max(0,Math.min(points.length,Math.trunc(count))),now=performance.now();
-    s.animate=n>0&&(s.points===points?n===s.count+1:n===1);
+    s.animate=n>0&&(s.points===points?n>s.count:n===1);
     s.duration=Math.min(180,Math.max(20,(now-s.lastUpdate)*.8));
     if(s.points!==points||n<s.count)s.markerCount=-1;
     s.points=points;s.count=n;s.trades=trades;s.key=key;s.initial=Number(initial);s.lastUpdate=now;s.dirty=true;s.moving=null;
