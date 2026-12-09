@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import time
 import secrets
 import subprocess
 import threading
@@ -21,10 +23,57 @@ class Supervisor:
         self.root=Path(root or Path.home()/".qbk-lab")
         self.root.mkdir(mode=0o700,parents=True,exist_ok=True)
         self.lock=threading.RLock()
+        self.changed=threading.Condition(self.lock)
         self.run_id=None;self.status="IDLE";self.stopping=False
         self.events={a:[] for a in AGENTS}
         self.states={a:"IDLE" for a in AGENTS}
         self.names={};self.threads=[]
+        self._recover_latest()
+
+    def _persist(self):
+        if not self.run_id:return
+        p=self.root/self.run_id/"state.json"
+        tmp=p.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"run_id":self.run_id,"status":self.status,"states":self.states}),encoding="utf-8")
+        os.replace(tmp,p)
+
+    def archives(self):
+        return sorted([p.name for p in self.root.iterdir() if p.is_dir() and re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{6}",p.name)],reverse=True)[:100]
+
+    def read_archive(self,run):
+        if not isinstance(run,str) or not re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{6}",run):raise ValueError("Invalid run")
+        p=self.root/run
+        if not p.is_dir() or p.is_symlink():raise ValueError("Run not found")
+        events={}
+        for a in AGENTS:
+            f=p/(a+".jsonl");items=[]
+            if f.exists() and not f.is_symlink():
+                for line in f.read_text(encoding="utf-8").splitlines():
+                    try:
+                        row=json.loads(line)
+                        if row.get("agent")==a:items.append(row)
+                    except (ValueError,AttributeError):continue
+            events[a]=items
+        return events
+
+    def _recover_latest(self):
+        runs=self.archives()
+        if not runs:return
+        self.run_id=runs[0]
+        self.events=self.read_archive(self.run_id)
+        for a in AGENTS:
+            rows=self.events[a];last=rows[-1] if rows else {}
+            self.states[a]=last.get("status","INTERRUPTED") if last.get("kind") in {"complete","supervisor"} else "INTERRUPTED"
+        self.status="FINISHED" if all(x in {"COMPLETE","BLOCKED","STALE_MARK"} for x in self.states.values()) else "INTERRUPTED"
+        # Never pretend to resume execution or reconstruct an unknown fill.
+        self._persist()
+
+    def wait_view(self,run,cursors,wait):
+        with self.changed:
+            if wait and run==self.run_id and self.status in {"RUNNING","STOPPING"} and all(cursors.get(a,0)==len(self.events[a]) for a in AGENTS):
+                self.changed.wait(timeout=wait)
+            return self.view(run,cursors)
+
     def _record(self,run,agent,event):
         with self.lock:
             if run!=self.run_id:return
@@ -35,6 +84,7 @@ class Supervisor:
             if event["kind"]=="complete":self.states[agent]=event["status"]
             elif event["kind"]=="strategy":self.states[agent]="OBSERVING"
             elif event["kind"]=="start":self.states[agent]="RESEARCHING"
+            self.changed.notify_all()
     def start(self,seconds):
         if type(seconds) is not int or not 60<=seconds<=3600:raise ValueError("Duration must be 60-3600 seconds")
         with self.lock:
@@ -45,6 +95,7 @@ class Supervisor:
             (self.root/self.run_id).mkdir(mode=0o700)
             self.events={a:[] for a in AGENTS};self.states={a:"STARTING" for a in AGENTS}
             self.status="RUNNING";self.stopping=False;self.names={}
+            self._persist();self.changed.notify_all()
             run=self.run_id
             self.threads=[threading.Thread(target=self._worker,args=(run,a,seconds),daemon=True) for a in AGENTS]
             for t in self.threads:t.start()
@@ -75,7 +126,7 @@ class Supervisor:
             for line in proc.stdout:
                 try:
                     e=json.loads(line)
-                    if not isinstance(e,dict) or e.get("agent")!=agent or e.get("kind") not in {"start","source","error","strategy","trade","snapshot","complete"}:continue
+                    if not isinstance(e,dict) or e.get("agent")!=agent or e.get("kind") not in {"start","source","error","strategy","trade","snapshot","complete","stream"}:continue
                     self._record(run,agent,e)
                 except (ValueError,TypeError):continue
             rc=proc.wait(timeout=15)
@@ -96,10 +147,11 @@ class Supervisor:
                     self.states[agent]="STOPPED" if self.stopping else "FAILED"
                 if all(s in {"COMPLETE","BLOCKED","STALE_MARK","STOPPED","FAILED"} for s in self.states.values()):
                     self.status="STOPPED" if self.stopping else "FINISHED"
+                    self._persist();self.changed.notify_all()
     def stop(self):
         with self.lock:
             if self.status not in {"RUNNING","STOPPING"}:return
-            self.stopping=True;self.status="STOPPING";names=list(self.names.values())
+            self.stopping=True;self.status="STOPPING";names=list(self.names.values());self._persist();self.changed.notify_all()
         def stop_all():
             for name in names:
                 try:subprocess.run(["docker","stop","--time","2",name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15)
@@ -135,7 +187,17 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 for a in AGENTS:cursors[a]=int(q.get(a,["0"])[0])
             except ValueError:self.json(400,{"error":"Invalid cursor"});return
-            self.json(200,self.supervisor.view(q.get("run",[""])[0],cursors));return
+            try:wait=max(0,min(15,int(q.get("wait",["0"])[0])))
+            except ValueError:self.json(400,{"error":"Invalid wait"});return
+            self.json(200,self.supervisor.wait_view(q.get("run",[""])[0],cursors,wait));return
+        if u.path=="/api/runs":
+            self.json(200,{"runs":self.supervisor.archives()});return
+        if u.path=="/api/archive":
+            try:
+                run=parse_qs(u.query).get("run",[""])[0]
+                with self.supervisor.lock:reports=self.supervisor.read_archive(run)
+                self.json(200,{"run_id":run,"reports":reports,"origin":"local_archive"});return
+            except ValueError:self.json(404,{"error":"Run not found"});return
         if u.path.startswith("/api/export/") and u.path[-1:] in AGENTS and u.path=="/api/export/"+u.path[-1]:
             a=u.path[-1];self.reply(200,"application/x-ndjson; charset=utf-8",self.supervisor.export(a).encode(),a+".jsonl");return
         if u.path=="/api/pilot":

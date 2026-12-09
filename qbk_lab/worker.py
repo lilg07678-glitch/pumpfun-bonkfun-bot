@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from decimal import Decimal as D, localcontext, ROUND_DOWN
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
+from market_stream import LogMonitor
 
 MINTS = {
     "BONK": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
@@ -250,6 +251,8 @@ class Trial:
         self.trades=0;self.closed=0;self.wins=0;self.samples=0;self.errors=0;self.last_quote_at=None;self.last_equity=CAPITAL
         self.pending=None;self.pending_at=None;self.done=False;self.started=utc();self.frozen=None;self.last_mark_known=True
         self.hashes=set();self.forward={};self.duplicates=0
+        self.last_market_fingerprint=None;self.last_distinct_market_at=None;self.market_duplicates=0
+        self.monitor=None;self.last_signal_candle=None;self.closed_signal=None
     def emit(self,kind,**extra):
         self.emit_fn({"agent":self.agent,"kind":kind,"at":utc(),**extra})
     def state(self):
@@ -258,7 +261,9 @@ class Trial:
                 "unrealized":self.last_value-self.cost if self.qty else D(0),
                 "drawdown_pct":self.dd*100,"position_open":bool(self.qty),
                 "trades":self.trades,"closed":self.closed,"wins":self.wins,
-                "samples":self.samples,"distinct_payloads":len(self.hashes),"duplicates":self.duplicates,"errors":self.errors,"last_quote_at":self.last_quote_at,
+                "samples":self.samples,"distinct_payloads":len(self.hashes),"duplicates":self.duplicates,
+                "market_duplicates":self.market_duplicates,"last_market_change_unix":self.last_distinct_market_at,
+                "stream":self.monitor.snapshot() if self.monitor else None,"errors":self.errors,"last_quote_at":self.last_quote_at,
                 "mark_known":self.last_mark_known,"pending":self.pending}
     def finish(self,status,reason):
         self.done=True
@@ -270,7 +275,9 @@ class Trial:
                   limitations=["Algorithmic research, not a generative AI or unrestricted web browser.",
                   "Bounded public APIs and fixed mint universe; no peer input.",
                   "Provider-supplied empty candle intervals are allowed; no local synthetic candles.",
-                  "Repeated response hashes cannot create fills; pending signals expire after 30 seconds.",
+                  "Repeated response hashes or unchanged price/liquidity cannot create fills; signals expire after 30 seconds.",
+                  "Entry signals use closed historical candles, refreshed at most once/minute; next quote execution differs from next-candle backtest.",
+                  "On-chain WebSocket logs are independent telemetry, not executable prices.",
                   "Historical validation uses constant $50k liquidity proxy; not a real fill.",
                   "Quote receipt time, not exchange tick timestamp; source may cache.",
                   "No signing, real funds, or guaranteed exit."])
@@ -302,10 +309,19 @@ class Trial:
                   variants_tested=24*len(datasets),research_compute_ms=round((time.monotonic()-started)*1000,2),
                   explanation="Positive net validation with at least one closed trade required; otherwise remain in cash.")
         # Freeze the configuration before the forward observation window.
+        self.monitor=LogMonitor(selected_pair['pair']);self.monitor.start()
         deadline=time.monotonic()+self.seconds
+        next_history_refresh=time.monotonic()+60
         while time.monotonic()<deadline:
             cycle=time.monotonic()
             try:
+                if cfg and cycle>=next_history_refresh:
+                    next_history_refresh=cycle+60
+                    try:
+                        rows,hm=self.fetch_history(selected_pair)
+                        self.emit('source',phase='history_refresh',symbol=selected_pair['symbol'],pool=selected_pair['pair'],source=hm,candle_count=len(rows),candles=rows)
+                    except Exception as exc:
+                        self.errors+=1;self.pending=None;self.pending_at=None;self.emit('error',phase='history_refresh',message=type(exc).__name__,**self.state())
                 q,meta=self.fetch_quote(selected_pair)
                 # Keep actual receive time and explicitly mark absent venue timestamp.
                 self.on_quote(q,meta,rows,cfg)
@@ -315,6 +331,8 @@ class Trial:
                 self.emit("error",phase="live_quote",message=str(exc)[:300],**self.state())
             delay=min(POLL-(time.monotonic()-cycle),deadline-time.monotonic())
             if delay>0:time.sleep(delay)
+        if self.monitor:
+            self.emit('stream',**self.monitor.snapshot());self.monitor.close()
         if not self.samples:
             self.finish("BLOCKED","no successful forward observations")
         else:
@@ -330,13 +348,18 @@ class Trial:
         h=meta["sha256"]
         duplicate=h in self.hashes
         self.hashes.add(h)
-        if duplicate:
-            self.duplicates+=1
+        fingerprint=(p,liq)
+        market_duplicate=fingerprint==self.last_market_fingerprint
+        if duplicate:self.duplicates+=1
+        if market_duplicate:self.market_duplicates+=1
+        if duplicate or market_duplicate:
+            if self.qty and self.last_distinct_market_at is not None and ts-self.last_distinct_market_at>30:self.last_mark_known=False
             if self.pending_at is not None and ts-self.pending_at>30:self.pending=None;self.pending_at=None
             self.emit("snapshot",symbol=q["symbol"],pool=q["pair"],quote=q,source=meta,
-                      venue_timestamp=None,duplicate_payload=True,compute_ms=round((time.monotonic()-start)*1000,3),**self.state())
+                      venue_timestamp=None,duplicate_payload=duplicate,market_duplicate=market_duplicate,compute_ms=round((time.monotonic()-start)*1000,3),**self.state())
             return
-        # Fill only on a distinct successful response after the signal.
+        self.last_market_fingerprint=fingerprint;self.last_distinct_market_at=ts
+        # Fill only after a changed normalized market observation.
         action=self.pending if self.pending_at is not None and 0<=ts-self.pending_at<=30 else None
         self.pending=None;self.pending_at=None
         if liq>=MIN_LIQ and action=="BUY" and not self.qty and cfg:
@@ -363,14 +386,13 @@ class Trial:
             else:
                 # Each forward quote is evaluated against historical closes and
                 # completed minutes observed in this worker only.
-                historical={r[0]:r[4] for r in rows}
-                historical.update({t:v for t,v in self.forward.items() if t<minute})
-                times=range(minute-cfg["window"]*60,minute,60)
-                if all(t in historical for t in times):
-                    seq=[historical[t] for t in times]+[p]
-                    if signal(seq,cfg):self.pending="BUY";self.pending_at=ts
+                # Use only a new provider-closed candle, never an intraminute price as a candle close.
+                if len(rows)>cfg['window'] and 0<=minute-60-rows[-1][0]<=180 and rows[-1][0]!=self.last_signal_candle:
+                    self.last_signal_candle=rows[-1][0]
+                    seq=[r[4] for r in rows[-cfg['window']-1:]]
+                    if signal(seq,cfg):self.pending='BUY';self.pending_at=ts
         self.emit("snapshot",symbol=q["symbol"],pool=q["pair"],quote=q,source=meta,
-                  venue_timestamp=None,duplicate_payload=False,compute_ms=round((time.monotonic()-start)*1000,3),**self.state())
+                  venue_timestamp=None,duplicate_payload=False,market_duplicate=False,compute_ms=round((time.monotonic()-start)*1000,3),**self.state())
 
 
 def main():
@@ -386,6 +408,8 @@ def main():
         except Exception as exc:
             trial.errors+=1;trial.emit("error",phase="fatal",message=str(exc)[:300])
             if not trial.done:trial.finish("BLOCKED","unhandled research/execution error")
+        finally:
+            if trial.monitor:trial.monitor.close()
 
 
 if __name__=="__main__":main()

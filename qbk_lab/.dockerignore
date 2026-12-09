@@ -1,3 +1,4 @@
 *
 !worker.py
 !Dockerfile
+!market_stream.py

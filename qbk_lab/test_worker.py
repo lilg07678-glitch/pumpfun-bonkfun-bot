@@ -34,7 +34,7 @@ class Tests(unittest.TestCase):
         t.on_quote(quote(),meta(self.now-4,"same"),[],CFG)
         self.assertEqual(t.trades,0)
         self.assertEqual(t.duplicates,1)
-        t.on_quote(quote(),meta(self.now-3,"new"),[],CFG)
+        t.on_quote(quote("1.01"),meta(self.now-3,"new"),[],CFG)
         self.assertEqual(t.trades,1)
         self.assertTrue(t.qty)
         self.assertEqual(t.cash,D("1959.99"))
@@ -47,6 +47,12 @@ class Tests(unittest.TestCase):
         self.assertEqual(t.cash-CAPITAL,t.realized)
         self.assertLess(t.realized,0)
         self.assertEqual(t.state()["distinct_payloads"],3)
+
+    def test_changed_payload_same_market_cannot_fill(self):
+        t=self.trial;t.on_quote(quote(),meta(self.now-5,"a"),[],None)
+        t.pending="BUY";t.pending_at=self.now-5
+        t.on_quote(quote(),meta(self.now-4,"b"),[],CFG)
+        self.assertEqual(t.trades,0);self.assertEqual(t.market_duplicates,1)
 
     def test_expired_signal(self):
         t=self.trial;t.pending="BUY";t.pending_at=self.now-35

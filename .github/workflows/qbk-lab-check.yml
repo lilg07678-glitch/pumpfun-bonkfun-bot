@@ -20,6 +20,8 @@ jobs:
         run: |
           sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs \
             env -i PATH=/usr/bin:/bin PYTHONUNBUFFERED=1 python3 qbk_lab/test_worker.py
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs \
+            env -i PATH=/usr/bin:/bin PYTHONUNBUFFERED=1 python3 qbk_lab/test_upgrade.py
       - name: Build independent worker image
         run: docker build -t qbk-lab:local qbk_lab
       - name: Install Chromium test runtime
