@@ -1,0 +1,67 @@
+name: QBK Full Source Export
+on:
+  push:
+    branches: [qbk/export-source-20261209]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Package all tracked source and verify original blobs
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/qbk-source-export"
+          export ORIGINAL_SHA=8abf1886c23bcec88eb5563544f744d988364fe2
+          export ZIP_PATH="$RUNNER_TEMP/qbk-source-export/QBK_Full_Source_Windows_Setup.zip"
+          git archive --format=zip --prefix=QBK_Trading_Terminal/ "$GITHUB_SHA" > "$ZIP_PATH"
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess, zipfile
+          from pathlib import Path
+          original=os.environ["ORIGINAL_SHA"]; p=Path(os.environ["ZIP_PATH"])
+          raw=subprocess.check_output(["git","ls-tree","-r","-z",original])
+          expected={}
+          for entry in raw.split(b"\0"):
+              if not entry:continue
+              meta,path=entry.split(b"\t",1); mode,kind,sha=meta.decode().split()
+              assert kind=="blob"
+              expected[path.decode()]=sha
+          prefix="QBK_Trading_Terminal/"
+          with zipfile.ZipFile(p,"a",compression=zipfile.ZIP_DEFLATED) as z:
+              names={n[len(prefix):] for n in z.namelist() if not n.endswith("/")}
+              assert len(expected)==316
+              assert set(expected)<=names, set(expected)-names
+              rows={}
+              for name in sorted(names):
+                  data=z.read(prefix+name)
+                  digest=hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
+                  if name in expected:assert digest==expected[name], name
+                  rows[name]={"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest(),"original":name in expected}
+              manifest={"original_commit":original,"package_commit":os.environ["GITHUB_SHA"],"original_files":len(expected),"packaged_files_excluding_manifest":len(rows),"files":rows}
+              z.writestr(prefix+"SOURCE_MANIFEST.json",json.dumps(manifest,indent=2)+"\n")
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          p.with_suffix(".sha256").write_text(digest+"  "+p.name+"\n")
+          print("QBK EXPORT VERIFIED",len(expected),"original files;",len(rows)+1,"total files;",p.stat().st_size,"bytes; SHA256",digest)
+          PY
+      - name: Test unpacked package
+        run: |
+          set -euo pipefail
+          unzip -q "$RUNNER_TEMP/qbk-source-export/QBK_Full_Source_Windows_Setup.zip" -d "$RUNNER_TEMP/qbk-export-test"
+          cd "$RUNNER_TEMP/qbk-export-test/QBK_Trading_Terminal"
+          for f in local_setup/*.sh; do bash -n "$f"; done
+          bash local_setup/test_local.sh
+          echo "QBK PACKAGE SMOKE PASS"
+      - name: Upload source archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qbk-full-source-windows-setup
+          path: ${{ runner.temp }}/qbk-source-export/
+          retention-days: 7
