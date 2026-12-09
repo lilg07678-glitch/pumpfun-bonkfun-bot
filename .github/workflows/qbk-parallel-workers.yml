@@ -1,0 +1,77 @@
+name: QBK Parallel Development Agents
+on:
+  push:
+    branches: [qbk/local-ai-3]
+    paths:
+      - 'qbk_local/parallel_workstreams.py'
+      - 'qbk_local/test_local_http.py'
+      - '.github/workflows/qbk-parallel-workers.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  worker:
+    name: Agent - ${{ matrix.task }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        task: [radar, risk, research, ui]
+    env:
+      TASK: ${{ matrix.task }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned local runtime
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/worker-evidence"
+          python3 -m venv "$RUNNER_TEMP/qbk-worker"
+          "$RUNNER_TEMP/qbk-worker/bin/python" -m pip install -r qbk_local/requirements.txt
+      - name: Independent offline checks
+        run: |
+          set -e
+          sudo unshare --net -- bash -c 'set -e; ip link set lo up; exec setpriv "$@"' bash --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin PYTHONUNBUFFERED=1 "$RUNNER_TEMP/qbk-worker/bin/python" qbk_local/parallel_workstreams.py --task "$TASK" --phase tests --out "$RUNNER_TEMP/worker-evidence"
+      - name: UI script syntax
+        if: matrix.task == 'ui'
+        run: node --check qbk_local/web/local.js
+      - name: Actual finalized reserve observations
+        if: matrix.task == 'risk'
+        continue-on-error: true
+        run: |
+          env -i PATH="$PATH" PYTHONUNBUFFERED=1 "$RUNNER_TEMP/qbk-worker/bin/python" qbk_local/pool_smoke.py --out "$RUNNER_TEMP/worker-evidence/pool-live.json"
+      - name: Install official pinned Ollama CPU runtime
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ollama-runtime"
+          curl -fL --retry 2 --connect-timeout 15 --max-time 240 'https://github.com/ollama/ollama/releases/download/v0.40.21/ollama-linux-amd64.tar.zst' -o "$RUNNER_TEMP/ollama.tar.zst"
+          echo "cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b  $RUNNER_TEMP/ollama.tar.zst" | sha256sum -c -
+          tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C "$RUNNER_TEMP/ollama-runtime"
+      - name: Independent actual Ollama research review
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/worker-evidence"
+          runtime="$RUNNER_TEMP/ollama-runtime/bin/ollama"
+          export OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_MODELS="$RUNNER_TEMP/ollama-models"
+          env -i PATH="$PATH" HOME="$HOME" OLLAMA_HOST="$OLLAMA_HOST" OLLAMA_NO_CLOUD=1 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_MODELS="$OLLAMA_MODELS" CUDA_VISIBLE_DEVICES=-1 "$runtime" serve > "$out/ollama-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:11434/api/version > "$out/ollama-version.json"; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:11434/api/version
+          env -i PATH="$PATH" HOME="$HOME" OLLAMA_HOST="$OLLAMA_HOST" OLLAMA_NO_CLOUD=1 "$runtime" pull qwen3:0.6b
+          curl -fsS http://127.0.0.1:11434/api/tags > "$out/model-manifest.json"
+          env -i PATH="$PATH" HOME="$HOME" RUNNER_NAME="$RUNNER_NAME" GITHUB_SHA="$GITHUB_SHA" PYTHONUNBUFFERED=1 "$RUNNER_TEMP/qbk-worker/bin/python" qbk_local/parallel_workstreams.py --task "$TASK" --phase review --out "$out"
+      - name: Upload worker evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qbk-worker-${{ matrix.task }}
+          path: ${{ runner.temp }}/worker-evidence/
+          retention-days: 7
+          if-no-files-found: warn
