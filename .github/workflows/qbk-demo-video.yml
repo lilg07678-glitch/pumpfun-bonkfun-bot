@@ -1,0 +1,49 @@
+name: QBK Customer Demo Video
+on:
+  push:
+    branches: [qbk/offline-test]
+    paths:
+      - 'demo/record_qbk_lab.py'
+      - '.github/workflows/qbk-demo-video.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build isolated paper workers
+        run: docker build -t qbk-lab:local qbk_lab
+      - name: Install recording runtime
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qbk-video"
+          "$RUNNER_TEMP/qbk-video/bin/python" -m pip install playwright==1.56.0
+          "$RUNNER_TEMP/qbk-video/bin/python" -m playwright install chromium
+      - name: Record real browser and fresh market observations
+        run: |
+          env -i PATH="$PATH" HOME="$HOME" PYTHONUNBUFFERED=1 QBK_DEMO_OUT="$RUNNER_TEMP/qbk-demo" \
+            "$RUNNER_TEMP/qbk-video/bin/python" demo/record_qbk_lab.py
+      - name: Encode browser recording as MP4
+        if: always()
+        run: |
+          if test -s "$RUNNER_TEMP/qbk-demo/demo.webm"; then
+            ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/qbk-demo/demo.webm" -an -c:v libx264 -preset fast -crf 23 -pix_fmt yuv420p -movflags +faststart "$RUNNER_TEMP/qbk-demo/QBK_Customer_Demo.mp4"
+            ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,height -of json "$RUNNER_TEMP/qbk-demo/QBK_Customer_Demo.mp4"
+          fi
+      - name: Upload customer demo and actual audit data
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qbk-customer-demo
+          path: |
+            ${{ runner.temp }}/qbk-demo/*.mp4
+            ${{ runner.temp }}/qbk-demo/*.webm
+            ${{ runner.temp }}/qbk-demo/*.png
+            ${{ runner.temp }}/qbk-demo/*.json
+            ${{ runner.temp }}/qbk-demo/*.jsonl
+          if-no-files-found: warn
+          retention-days: 7
