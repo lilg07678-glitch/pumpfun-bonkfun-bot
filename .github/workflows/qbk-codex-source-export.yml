@@ -1,0 +1,67 @@
+name: QBK Local Codex Source Snapshot
+on:
+  push:
+    branches: [qbk/export-local-codex-24]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Archive original 2.4 commit, verify blobs
+        run: |
+          set -euo pipefail
+          export SOURCE_SHA=218749cce598a42c6db88277a515341376344d4f
+          export OUT="$RUNNER_TEMP/qbk-codex"
+          mkdir -p "$OUT"
+          git archive --format=zip --prefix=QBK_Trading_Terminal/ "$SOURCE_SHA" > "$OUT/QBK_2_4_Original_Source.zip"
+          python3 - <<'PY'
+          import os, json, hashlib, subprocess, zipfile
+          from pathlib import Path
+          sha=os.environ["SOURCE_SHA"]
+          out=Path(os.environ["OUT"])
+          tree=subprocess.check_output(["git","ls-tree","-r","-z",sha])
+          expected={}
+          for e in tree.split(b"\0"):
+              if not e: continue
+              meta,path=e.split(b"\t",1)
+              mode,kind,h=meta.decode().split()
+              assert kind=="blob",kind
+              expected[path.decode()]=(mode,h)
+          p=out/"QBK_2_4_Original_Source.zip"
+          prefix="QBK_Trading_Terminal/"
+          with zipfile.ZipFile(p) as z:
+              names={n[len(prefix):] for n in z.namelist() if not n.endswith("/")}
+              assert names==set(expected),(names-set(expected),set(expected)-names)
+              assert len(names)==323
+              assert z.testzip() is None
+              rows={}
+              for name,(mode,h) in sorted(expected.items()):
+                  b=z.read(prefix+name)
+                  assert hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()==h,name
+                  rows[name]={"mode":mode,"git_blob_sha1":h,"sha256":hashlib.sha256(b).hexdigest(),"bytes":len(b)}
+              (out/"SOURCE_MANIFEST.json").write_text(json.dumps({"source_commit":sha,"original_files":len(rows),"archive_sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"files":rows},indent=2)+"\n")
+              print("QBK CODEX SOURCE VERIFIED",len(rows),"original blobs; archive bytes",p.stat().st_size)
+          PY
+      - name: Verify source from extracted archive
+        run: |
+          set -euo pipefail
+          unzip -q "$RUNNER_TEMP/qbk-codex/QBK_2_4_Original_Source.zip" -d "$RUNNER_TEMP/qbk-check"
+          cd "$RUNNER_TEMP/qbk-check/QBK_Trading_Terminal"
+          python3 qbk/test_qbk_paper.py
+          python3 qbk_lab/test_worker.py
+          python3 qbk_lab/test_upgrade.py
+          python3 qbk_lab/test_parallel_demo.py
+          echo "QBK EXTRACTED SOURCE TESTS PASS"
+      - name: Upload original source and manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qbk-codex-source-snapshot
+          path: ${{ runner.temp }}/qbk-codex/
+          retention-days: 7
