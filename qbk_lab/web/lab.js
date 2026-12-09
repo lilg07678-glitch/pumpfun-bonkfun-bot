@@ -70,6 +70,6 @@ $("filter").onchange=paintLogs;const ro=new ResizeObserver(()=>requestAnimationF
 /* Real requestAnimationFrame cadence, not GPU presentation or encoded frame count. */
 (()=>{let last=0,start=0,gaps=[],lastPublish=0;
  const el=$("fpsLab");
- function frame(t){if(!document.hidden){if(last){gaps.push(t-last);if(gaps.length>240)gaps.shift()}last=t;if(t-lastPublish>=1000&&gaps.length>=30){const sorted=gaps.slice().sort((a,b)=>a-b),fps=1000*gaps.length/gaps.reduce((a,b)=>a+b,0),p95=sorted[Math.ceil(sorted.length*.95)-1];el.textContent=fps.toFixed(1)+" FPS · P95 "+p95.toFixed(1)+" ms";window.qbkLabFps={fps,p95,frames:gaps.length};lastPublish=t}}else{last=0;gaps=[];el.textContent="FPS —"}requestAnimationFrame(frame)}
+ function frame(t){if(!document.hidden){if(last){gaps.push(t-last);if(gaps.length>240)gaps.shift()}last=t;if(t-lastPublish>=1000&&gaps.length>=30){const sorted=gaps.slice().sort((a,b)=>a-b),fps=1000*gaps.length/gaps.reduce((a,b)=>a+b,0),p95=sorted[Math.ceil(sorted.length*.95)-1];el.textContent=fps.toFixed(1)+" FPS · P95 "+p95.toFixed(1)+" ms";window.qbkLabFps={fps,p95,late_pct:gaps.filter(x=>x>25).length/gaps.length*100,frames:gaps.length};lastPublish=t}}else{last=0;gaps=[];el.textContent="FPS —"}requestAnimationFrame(frame)}
  requestAnimationFrame(frame);
 })();

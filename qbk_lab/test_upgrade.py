@@ -26,7 +26,7 @@ class Tests(unittest.TestCase):
         m=LogMonitor("1"*32);alphabet="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
         start=time.perf_counter()
         for i in range(10000):
-            sig="2"*60+alphabet[(i//3364)%58]+alphabet[(i//58)%58]+alphabet[i%58]
+            sig="2"*61+alphabet[(i//3364)%58]+alphabet[(i//58)%58]+alphabet[i%58]
             self.assertTrue(m.accept(msg(sig),3))
         elapsed=time.perf_counter()-start
         print("QBK TELEMETRY BENCHMARK",round(10000/elapsed,1),"synthetic notifications/sec",flush=True)
