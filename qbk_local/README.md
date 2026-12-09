@@ -59,3 +59,7 @@ Roadmap:
 - 3.1 long-duration tests; 3.2 installer.
 
 No real funds, no .env access, no keys. Do not run pump_bot for acceptance.
+
+## Initial 2.7 risk inspector
+
+Select a candidate from Radar. Uses one finalized getAccountInfo (jsonParsed) call to identify supported initialized SPL Token/Token-2022 mint, raw supply, mint/freeze authorities and known extension categories. Records source hash and slot, flags unknown holder concentration and exit capacity, never permits trading. Public Solana RPC disables getTokenLargestAccounts (see https://solana.com/developers/docs/rpc/http/gettokenlargestaccounts); do not repeatedly retry it or fabricate holder concentration. No risk score, no guarantee of sellability. Token-2022 extension review and provider-backed holder/exit simulation are still required. Local HTTP Host/Origin restricted to loopback; no authentication, do not forward the port publicly.

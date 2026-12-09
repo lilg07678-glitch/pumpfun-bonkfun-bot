@@ -10,6 +10,7 @@ from urllib.error import HTTPError
 from radar import Radar,Store,valid_address,QUOTES
 from launch_monitor import decode_notification,PROGRAM,DISCRIMINATOR
 from local_ai import LocalAI,validate,features
+from mint_risk import assess_account,RiskInspector,PROGRAMS
 
 ROOT=Path(__file__).resolve().parents[1]
 MINT="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
@@ -69,6 +70,22 @@ class TestLocal(unittest.TestCase):
         with self.assertRaises(ValueError):validate({**proposal,"execute":True})
         with self.assertRaises(ValueError):validate({**proposal,"window":True})
         self.assertEqual(LocalAI(fetch).propose("A","qwen3:0.6b",{"status":"OK","at":now-200})["status"],"SKIPPED_NO_FRESH_DATA")
+    def test_mint_risk(self):
+        owner=next(iter(PROGRAMS))
+        info={"isInitialized":True,"supply":"123456789","decimals":6,"mintAuthority":MINT,"freezeAuthority":None}
+        p={"id":1,"result":{"context":{"slot":123},"value":{"owner":owner,"executable":False,"data":{"program":PROGRAMS[owner],"parsed":{"type":"mint","info":info}}}}}
+        result=assess_account(p,MINT,{"liquidity_usd":20,"observed_at":time.time()},meta("rpc"))
+        self.assertFalse(result["trade_allowed"]);self.assertIn("MINT_AUTHORITY_ACTIVE",result["flags"]);self.assertIn("LOW_LIQUIDITY",result["flags"]);self.assertIn("HOLDER_CONCENTRATION_UNKNOWN",result["flags"])
+        owner=list(PROGRAMS)[1];v=p["result"]["value"];v["owner"]=owner;v["data"]["program"]=PROGRAMS[owner];info["extensions"]=[{"extension":"permanentDelegate"},{"extension":"transferHook"}]
+        result=assess_account(p,MINT,None,meta("rpc"))
+        self.assertIn("PERMANENT_DELEGATE_REVIEW",result["flags"]);self.assertIn("TRANSFER_HOOK_REVIEW",result["flags"])
+        info.pop("freezeAuthority")
+        with self.assertRaises(KeyError):assess_account(p,MINT,None,meta("rpc"))
+    def test_risk_unavailable(self):
+        def fetch(*args,**kwargs):raise HTTPError("https://api.mainnet-beta.solana.com",429,"limited",{"Retry-After":"120"},None)
+        risk=RiskInspector(fetch);result=risk.inspect(MINT)
+        self.assertEqual(result["status"],"UNAVAILABLE");self.assertFalse(result["trade_allowed"])
+        self.assertEqual(risk.inspect(MINT)["status"],"COOLDOWN")
     def test_unavailable_model(self):
         report={"status":"OK","at":time.time(),"candidates":[{"observed_at":time.time(),"liquidity_usd":10,"volume_24h_usd":0,"pair_age_minutes":0,"flags":[]}]}
         x=LocalAI(lambda url,**kw:({"models":[]},meta(url))).propose("A","qwen3:0.6b",report)

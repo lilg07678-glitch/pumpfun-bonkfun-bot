@@ -9,20 +9,25 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from radar import Radar,Store
 from launch_monitor import LaunchMonitor
 from local_ai import LocalAI,MODELS
+from mint_risk import RiskInspector
 
 HERE=Path(__file__).resolve().parent
 
 class Service:
     def __init__(self,root):
         self.root=Path(root);self.store=Store(self.root/"market.sqlite3")
-        self.radar=Radar(self.store);self.ai=LocalAI();self.launch=LaunchMonitor(self.store)
-        self.lock=threading.Lock();self.jobs={"scan":"IDLE","ai":"IDLE"};self.ai_results=[]
+        self.radar=Radar(self.store);self.ai=LocalAI();self.launch=LaunchMonitor(self.store);self.risk=RiskInspector()
+        self.lock=threading.Lock();self.jobs={"scan":"IDLE","ai":"IDLE","risk":"IDLE"};self.ai_results=[];self.risk_result=None;self.errors={}
         self.ai_run=None;self.scan_status=None
-    def begin(self,kind,model=None):
+    def begin(self,kind,model=None,mint=None):
         if kind=="ai" and model not in MODELS:raise ValueError("invalid model")
+        candidate=None
+        if kind=="risk":
+            report=self.store.latest() or {};candidate=next((c for c in report.get("candidates",[]) if c["mint"]==mint),None)
+            if candidate is None:raise ValueError("mint not in stored radar")
         with self.lock:
             if self.jobs[kind]=="RUNNING":raise ValueError("already running")
-            self.jobs[kind]="RUNNING"
+            self.jobs[kind]="RUNNING";self.errors.pop(kind,None)
             if kind=="ai":self.ai_results=[];self.ai_run=secrets.token_hex(8)
         def run():
             status="FAILED"
@@ -30,6 +35,11 @@ class Service:
                 if kind=="scan":
                     report=self.radar.scan(self.store.recent_launches(60))
                     with self.lock:self.scan_status=report["status"]
+                elif kind=="risk":
+                    result=self.risk.inspect(mint,candidate)
+                    folder=self.root/"risk_reports";folder.mkdir(parents=True,exist_ok=True)
+                    (folder/(secrets.token_hex(8)+".json")).write_text(json.dumps(result,indent=2,ensure_ascii=False),encoding="utf-8")
+                    with self.lock:self.risk_result=result
                 else:
                     report=self.store.latest()
                     results=self.ai.three(model,report)
@@ -38,11 +48,13 @@ class Service:
                         (folder/(self.ai_run+".json")).write_text(json.dumps(row,ensure_ascii=False,indent=2),encoding="utf-8")
                     with self.lock:self.ai_results=results
                 status="FINISHED"
+            except Exception as exc:
+                with self.lock:self.errors[kind]=type(exc).__name__
             finally:
                 with self.lock:self.jobs[kind]=status
         threading.Thread(target=run,daemon=True).start()
     def state(self):
-        with self.lock:state={"jobs":dict(self.jobs),"ai_results":list(self.ai_results),"scan_status":self.scan_status}
+        with self.lock:state={"jobs":dict(self.jobs),"ai_results":list(self.ai_results),"scan_status":self.scan_status,"risk":self.risk_result,"errors":dict(self.errors)}
         return {**state,"radar":self.store.latest(),"launch":self.launch.status(),"launches":self.store.recent_launches(),"paper_only":True,"now":time.time()}
 
 class Handler(BaseHTTPRequestHandler):
@@ -53,7 +65,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(body)));self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff");self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
         self.end_headers();self.wfile.write(body)
+    def valid_host(self):
+        port=self.server.server_port
+        return self.headers.get("Host") in {f"127.0.0.1:{port}",f"localhost:{port}"}
     def do_GET(self):
+        if not self.valid_host():self.send(403,{"error":"local host only"});return
         if self.path=="/api/state":self.send(200,self.service.state());return
         if self.path=="/api/ai/health":self.send(200,self.service.ai.health());return
         files={"/":("index.html","text/html"),"/local.js":("local.js","text/javascript"),"/local.css":("local.css","text/css")}
@@ -61,7 +77,7 @@ class Handler(BaseHTTPRequestHandler):
             filename,mime=files[self.path];self.send(200,(HERE/"web"/filename).read_bytes(),mime);return
         self.send(404,{"error":"not found"})
     def do_POST(self):
-        if self.headers.get("Sec-Fetch-Site")=="cross-site" or self.headers.get("Origin") not in (None,"http://"+self.headers.get("Host","")):
+        if not self.valid_host() or self.headers.get("Sec-Fetch-Site")=="cross-site" or self.headers.get("Origin") not in (None,"http://"+self.headers.get("Host","")):
             self.send(403,{"error":"cross-site request"});return
         try:
             n=int(self.headers.get("Content-Length","0"))
@@ -69,6 +85,7 @@ class Handler(BaseHTTPRequestHandler):
             d=json.loads(self.rfile.read(n))
             if self.path=="/api/scan" and d=={}:self.service.begin("scan")
             elif self.path=="/api/research" and isinstance(d,dict) and set(d)=={"model"}:self.service.begin("ai",d["model"])
+            elif self.path=="/api/risk" and isinstance(d,dict) and set(d)=={"mint"}:self.service.begin("risk",mint=d["mint"])
             elif self.path=="/api/launch/start" and d=={}:self.service.launch.start()
             elif self.path=="/api/launch/stop" and d=={}:self.service.launch.close()
             else:raise ValueError("invalid request")
