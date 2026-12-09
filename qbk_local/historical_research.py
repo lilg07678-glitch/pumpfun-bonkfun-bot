@@ -11,6 +11,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal as D, localcontext, ROUND_DOWN
+from dataclasses import dataclass
 from urllib.error import HTTPError
 from email.utils import parsedate_to_datetime
 from radar import valid_address
@@ -28,6 +29,20 @@ MIN_CANDLES=180
 LIMIT=600
 U8=D(".00000001")
 PROTOCOL="chronological-60-20-20-next-open-v1"
+
+@dataclass(frozen=True)
+class CostScenario:
+    name: str
+    fee: D
+    slippage: D
+    network: D
+    liquidity: D
+
+BASELINE=CostScenario("BASELINE",FEE,SLIP,NETWORK,LIQ)
+ELEVATED=CostScenario("ELEVATED",D(".0075"),D(".005"),D(".02"),D("25000"))
+SEVERE=CostScenario("SEVERE",D(".01"),D(".01"),D(".05"),D("5000"))
+SCENARIOS=(BASELINE,ELEVATED,SEVERE)
+
 
 def decimal(v):
     if isinstance(v,bool):raise ValueError("boolean numeric")
@@ -112,23 +127,24 @@ def signal(prices,p):
     if p["family"]=="breakout":return current/max(prev)-1>=threshold
     raise ValueError("unknown strategy")
 
-def buy(price,cash):
-    cost=min(ORDER,cash-NETWORK)
+def buy(price,cash,scenario=BASELINE):
+    cost=min(ORDER,cash-scenario.network)
     if cost<=0:return D(0),D(0)
-    impact=min(D(".05"),cost*2/LIQ)
-    return cost*(1-FEE)/(price*(1+SLIP+impact)),cost+NETWORK
+    impact=min(D(".05"),cost*2/scenario.liquidity)
+    return cost*(1-scenario.fee)/(price*(1+scenario.slippage+impact)),cost+scenario.network
 
-def sell(price,qty):
-    v=price*qty;impact=min(D(".05"),v*2/LIQ)
-    return max(D(0),v*(1-FEE)*(1-SLIP-impact)-NETWORK).quantize(U8,rounding=ROUND_DOWN)
+def sell(price,qty,scenario=BASELINE):
+    v=price*qty;impact=min(D(".05"),v*2/scenario.liquidity)
+    return max(D(0),v*(1-scenario.fee)*(1-scenario.slippage-impact)-scenario.network).quantize(U8,rounding=ROUND_DOWN)
 
-def evaluate(rows,proposal):
+def evaluate(rows,proposal,scenario=BASELINE):
     """Signals from close; next candle open fills only with positive volume.
 
     No forced final trade; mark remaining units using last close less modeled
     costs. Each split starts with fresh $2000, no imported cash or positions.
     """
     validate(proposal)
+    if scenario not in SCENARIOS:raise ValueError("unsupported cost scenario")
     with localcontext() as ctx:
         ctx.prec=40
         cash=CAPITAL;qty=D(0);cost=D(0);peak=CAPITAL;dd=D(0);entry=0;pending=None
@@ -136,15 +152,15 @@ def evaluate(rows,proposal):
         for t,op,hi,lo,cl,vol in rows:
             action=pending;pending=None
             if vol>0 and action=="BUY" and not qty:
-                qty,cost=buy(op,cash)
+                qty,cost=buy(op,cash,scenario)
                 if qty:
                     cash-=cost;entry=t;ledger.append({"side":"BUY","timestamp":t,"price_proxy":str(op),"quantity":str(qty),"cash_change":str(-cost)})
             elif vol>0 and action and action.startswith("SELL:") and qty:
-                proceeds=sell(op,qty);pnl=proceeds-cost;cash+=proceeds;realized+=pnl;closed+=1;wins+=int(pnl>0)
+                proceeds=sell(op,qty,scenario);pnl=proceeds-cost;cash+=proceeds;realized+=pnl;closed+=1;wins+=int(pnl>0)
                 ledger.append({"side":"SELL","timestamp":t,"price_proxy":str(op),"quantity":str(qty),"cash_change":str(proceeds),"realized_pnl":str(pnl),"reason":action[5:]})
                 qty=D(0);cost=D(0)
             history.append(cl);history=history[-31:]
-            mark=sell(cl,qty) if qty else D(0);equity=cash+mark
+            mark=sell(cl,qty,scenario) if qty else D(0);equity=cash+mark
             peak=max(peak,equity);dd=max(dd,(peak-equity)/peak)
             curve.append({"timestamp":t,"equity":str(equity)})
             if qty:
@@ -153,7 +169,7 @@ def evaluate(rows,proposal):
                 elif change>=D(".05"):pending="SELL:take"
                 elif t-entry>=720:pending="SELL:time"
             elif vol>0 and signal(history,proposal):pending="BUY"
-        equity=cash+(sell(rows[-1][4],qty) if qty else D(0))
+        equity=cash+(sell(rows[-1][4],qty,scenario) if qty else D(0))
         return {"pnl_usd":str(equity-CAPITAL),"equity_usd":str(equity),"cash_usd":str(cash),
                 "realized_pnl_usd":str(realized),"drawdown_pct":str(dd*100),"orders":len(ledger),
                 "closed":closed,"wins":wins,"open_position":bool(qty),"quantity":str(qty),

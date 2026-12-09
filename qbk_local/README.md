@@ -97,3 +97,31 @@ archive by SHA256 and records the downloaded Qwen3 0.6B tag digest, real
 market source and real model outputs. It does not measure owner's GPU.
 Local use: python qbk_local/ollama_smoke.py --out ./local-evidence --model qwen3:0.6b
 Benchmark uses BONK as a known mature meme token, not a recommended trade.
+
+
+## 2.9 initial replay and cost sensitivity
+
+Every new historical run now reproduces all baseline outcomes, checks hashes,
+split bounds, training summary, immutable proposal and cash/quantity ledger
+reconciliation before showing cost scenarios. Old 2.8 result compatible:
+    python qbk_local/replay_audit.py --report research.json --out stress-audit.json
+or give the local historical_reports/<id> folder. CLI is read-only except
+the new output file. No provider access or LLM calls. Unavailable model is
+NOT_EVALUATED, never a fabricated result.
+
+Baseline unchanged: fee .5%, adverse slip .2%, liquidity proxy $50k,
+network .01 USD. Elevated: .75%, .5%, $25k, .02. Severe: 1%, 1%, $5k,
+.05. Fee and slip per side; additional impact proxy remains. All scenarios
+are declared sensitivity assumptions, not historical reserves. Cost changes
+can change exits and trade counts; no monotonic PnL guarantee.
+Replay reuses the same historical holdout, not a new independent test.
+No strategy selection, no trading permission. Report hashes are consistency
+checks, not proof of authenticity. Future protocol-specific reserve-aware
+execution and exit/holder gates remain unfinished.
+
+The recorded evidence CI replays exact previous 2.8 Ollama run 48305163696
+while the artifact remains available (7 days); after expiry it must fail
+rather than silently replace the data. Standard offline regression is
+independent of artifact availability. The local report file can be kept
+permanently and replayed without network.
+See ROADMAP_3_0.md for phase gates.

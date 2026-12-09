@@ -11,6 +11,7 @@ from launch_monitor import LaunchMonitor
 from local_ai import LocalAI,MODELS
 from mint_risk import RiskInspector
 from historical_research import History,backtest_three
+from replay_audit import audit_report
 
 HERE=Path(__file__).resolve().parent
 
@@ -44,11 +45,13 @@ class Service:
                     (folder/"dataset.json").write_text(json.dumps({"context":result["context"],"candles":result["candles"]},ensure_ascii=False,indent=2),encoding="utf-8")
                     for row in result["agents"]:
                         (folder/(row["agent"]+".json")).write_text(json.dumps(row,ensure_ascii=False,indent=2),encoding="utf-8")
+                    stress=audit_report(result)
+                    (folder/"stress_audit.json").write_text(json.dumps(stress,ensure_ascii=False,indent=2),encoding="utf-8")
                     # UI summary excludes full ledgers/candles; full reports remain in local files.
                     summary=[]
                     for row in result["agents"]:
                         summary.append({**row,"outcomes":{k:{x:y for x,y in v.items() if x not in {"ledger","equity_curve"}} for k,v in row.get("outcomes",{}).items()}})
-                    with self.lock:self.backtest_result={"run_id":run_id,"context":result["context"],"agents":summary,"status":result["status"]}
+                    with self.lock:self.backtest_result={"run_id":run_id,"context":result["context"],"agents":summary,"status":result["status"],"stress_audit":stress}
                 elif kind=="risk":
                     result=self.risk.inspect(mint,candidate)
                     folder=self.root/"risk_reports";folder.mkdir(parents=True,exist_ok=True)
