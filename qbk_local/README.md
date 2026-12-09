@@ -63,3 +63,37 @@ No real funds, no .env access, no keys. Do not run pump_bot for acceptance.
 ## Initial 2.7 risk inspector
 
 Select a candidate from Radar. Uses one finalized getAccountInfo (jsonParsed) call to identify supported initialized SPL Token/Token-2022 mint, raw supply, mint/freeze authorities and known extension categories. Records source hash and slot, flags unknown holder concentration and exit capacity, never permits trading. Public Solana RPC disables getTokenLargestAccounts (see https://solana.com/developers/docs/rpc/http/gettokenlargestaccounts); do not repeatedly retry it or fabricate holder concentration. No risk score, no guarantee of sellability. Token-2022 extension review and provider-backed holder/exit simulation are still required. Local HTTP Host/Origin restricted to loopback; no authentication, do not forward the port publicly.
+
+
+## 2.8 bounded historical research (initial increment)
+
+From Radar select one mint in the Risk Inspector selector and choose a local
+Ollama model. "Chạy 3 backtest AI" fetches up to 600 contiguous closed minute
+candles using the existing public GeckoTerminal pattern. At least 180 are
+required; conflicting timestamps, gaps in recent suffix, future/open candles,
+and provider errors are rejected. No locally invented missing prices.
+
+Each of three logical workers receives only a numeric summary of the first
+60% (train), distinct seed, same allowlisted schema, no peer result. A single
+model server processes requests serially. The configuration is frozen and
+hashed before the validation 20% and final holdout 20% are evaluated. The
+holdout is reported, not used to rank, choose or optimize. Each split starts
+with $2,000 independently, one $40 position, fixed modeled fee/slippage,
+network cost, liquidity proxy, 2.5% stop, 5% take, 12 minute hold. Signals use
+closed candles, fills use the next candle's open on positive volume. No
+forced exit at end. A "validation pass" requires positive net validation,
+two closed round trips, no open position and <=2% max drawdown. This is a
+small-sample hypothesis filter, not evidence of profitability.
+
+Dataset/source hash, split bounds, proposal hash, all ledgers/equity series
+saved under ~/.qbk-local/historical_reports/<run_id>/. No inference fallback
+when Ollama missing or schema invalid. No forward paper or real order may
+be placed: holder/exit checks remain unresolved. This is bounded LLM
+research, not free-form external website browsing or strong OS isolation.
+Current 2.4 demo and research engines remain untouched.
+
+Actual CPU inference workflow pins official Ollama v0.40.21 Linux release
+archive by SHA256 and records the downloaded Qwen3 0.6B tag digest, real
+market source and real model outputs. It does not measure owner's GPU.
+Local use: python qbk_local/ollama_smoke.py --out ./local-evidence --model qwen3:0.6b
+Benchmark uses BONK as a known mature meme token, not a recommended trade.

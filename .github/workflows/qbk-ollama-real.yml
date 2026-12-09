@@ -1,0 +1,53 @@
+name: QBK Actual Local Ollama CPU
+on:
+  push:
+    branches: [qbk/local-ai-3]
+    paths:
+      - 'qbk_local/historical_research.py'
+      - 'qbk_local/local_ai.py'
+      - 'qbk_local/ollama_smoke.py'
+      - '.github/workflows/qbk-ollama-real.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Download pinned official Ollama release and verify SHA256
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ollama-runtime" "$RUNNER_TEMP/qbk-ollama-evidence"
+          curl -fL --retry 2 --connect-timeout 15 --max-time 240 'https://github.com/ollama/ollama/releases/download/v0.40.21/ollama-linux-amd64.tar.zst' -o "$RUNNER_TEMP/ollama.tar.zst"
+          echo "cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b  $RUNNER_TEMP/ollama.tar.zst" | sha256sum -c -
+          tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C "$RUNNER_TEMP/ollama-runtime"
+      - name: Real Qwen3 0.6B inference and chronological history
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/qbk-ollama-evidence"
+          runtime="$RUNNER_TEMP/ollama-runtime/bin/ollama"
+          export OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_MODELS="$RUNNER_TEMP/ollama-models"
+          export CUDA_VISIBLE_DEVICES=-1
+          env -i PATH="$PATH" HOME="$HOME" OLLAMA_HOST="$OLLAMA_HOST" OLLAMA_NO_CLOUD=1 OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_MODELS="$OLLAMA_MODELS" CUDA_VISIBLE_DEVICES=-1 "$runtime" serve > "$out/ollama-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:11434/api/version > "$out/ollama-version.json"; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:11434/api/version
+          env -i PATH="$PATH" HOME="$HOME" OLLAMA_HOST="$OLLAMA_HOST" OLLAMA_NO_CLOUD=1 "$runtime" pull qwen3:0.6b
+          curl -fsS http://127.0.0.1:11434/api/tags > "$out/model-manifest.json"
+          env -i PATH="$PATH" HOME="$HOME" PYTHONUNBUFFERED=1 python3 qbk_local/ollama_smoke.py --out "$out" --model qwen3:0.6b
+      - name: Upload actual model and market evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qbk-actual-ollama-evidence
+          path: ${{ runner.temp }}/qbk-ollama-evidence/
+          if-no-files-found: warn
+          retention-days: 7

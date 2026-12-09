@@ -69,6 +69,29 @@ class LocalAI:
                         "queue_ms":queue_ms,"inference_ms":meta["latency_ms"],"response_sha256":meta["sha256"],"trade_allowed":False}
             except Exception as exc:return {"agent":agent,"model":model,"status":"INVALID_OR_UNAVAILABLE","error":type(exc).__name__,"trade_allowed":False}
 
+    def propose_history(self,agent,model,facts):
+        """Independent bounded hypothesis; training statistics only, never holdout."""
+        if agent not in AGENTS or model not in MODELS:raise ValueError("invalid agent or local model")
+        started=time.monotonic()
+        with self.lock:
+            queue_ms=round((time.monotonic()-started)*1000,2)
+            status=self.health()
+            if model not in status["installed"]:return {"agent":agent,"model":model,"status":"MODEL_UNAVAILABLE","trade_allowed":False}
+            body={"model":model,"stream":False,"think":False,"format":SCHEMA,"keep_alive":"2m",
+                  "options":{"num_ctx":2048,"num_predict":192,"temperature":0.25,"seed":410+AGENTS.index(agent)},
+                  "system":"Research only. Choose momentum, mean_reversion, breakout, or skip. Window integer 4-30; threshold_bps integer 20-200. Rationale <=240 characters. No guarantee of profit. JSON only.",
+                  "prompt":"Training data statistics only: "+json.dumps(facts,allow_nan=False)+". Propose ONE research hypothesis. Costs apply. You cannot trade."}
+            try:
+                data,meta=self.fetch(BASE+"/api/generate",body,timeout=120,limit=500_000)
+                if data.get("done") is not True or data.get("done_reason")=="length":raise ValueError("incomplete response")
+                proposal=validate(json.loads(data["response"]))
+                count=data.get("eval_count");duration=data.get("eval_duration")
+                speed=round(count*1e9/duration,2) if type(count) is int and count>=0 and type(duration) is int and duration>0 else None
+                return {"agent":agent,"model":model,"status":"UNVALIDATED_HYPOTHESIS","proposal":proposal,
+                        "tokens_per_sec":speed,"queue_ms":queue_ms,"inference_ms":meta["latency_ms"],
+                        "response_sha256":meta["sha256"],"train_input_sha256":__import__("hashlib").sha256(json.dumps(facts,sort_keys=True).encode()).hexdigest(),"trade_allowed":False}
+            except Exception as exc:return {"agent":agent,"model":model,"status":"INVALID_OR_UNAVAILABLE","error":type(exc).__name__,"trade_allowed":False}
+
     def three(self,model,report):
         # No history, context handle, peer outputs or secrets enter any model call.
         with ThreadPoolExecutor(max_workers=3) as ex:

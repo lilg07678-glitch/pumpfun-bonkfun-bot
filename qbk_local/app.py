@@ -10,31 +10,45 @@ from radar import Radar,Store
 from launch_monitor import LaunchMonitor
 from local_ai import LocalAI,MODELS
 from mint_risk import RiskInspector
+from historical_research import History,backtest_three
 
 HERE=Path(__file__).resolve().parent
 
 class Service:
     def __init__(self,root):
         self.root=Path(root);self.store=Store(self.root/"market.sqlite3")
-        self.radar=Radar(self.store);self.ai=LocalAI();self.launch=LaunchMonitor(self.store);self.risk=RiskInspector()
-        self.lock=threading.Lock();self.jobs={"scan":"IDLE","ai":"IDLE","risk":"IDLE"};self.ai_results=[];self.risk_result=None;self.errors={}
+        self.radar=Radar(self.store);self.ai=LocalAI();self.launch=LaunchMonitor(self.store);self.risk=RiskInspector();self.history=History()
+        self.lock=threading.Lock();self.jobs={"scan":"IDLE","ai":"IDLE","risk":"IDLE","backtest":"IDLE"};self.ai_results=[];self.risk_result=None;self.backtest_result=None;self.errors={}
         self.ai_run=None;self.scan_status=None
     def begin(self,kind,model=None,mint=None):
-        if kind=="ai" and model not in MODELS:raise ValueError("invalid model")
+        if kind in {"ai","backtest"} and model not in MODELS:raise ValueError("invalid model")
         candidate=None
-        if kind=="risk":
+        if kind in {"risk","backtest"}:
             report=self.store.latest() or {};candidate=next((c for c in report.get("candidates",[]) if c["mint"]==mint),None)
             if candidate is None:raise ValueError("mint not in stored radar")
         with self.lock:
-            if self.jobs[kind]=="RUNNING":raise ValueError("already running")
+            if self.jobs[kind]=="RUNNING" or (kind in {"ai","backtest"} and any(self.jobs[k]=="RUNNING" for k in ("ai","backtest"))):raise ValueError("already running")
             self.jobs[kind]="RUNNING";self.errors.pop(kind,None)
             if kind=="ai":self.ai_results=[];self.ai_run=secrets.token_hex(8)
+            if kind=="backtest":self.backtest_result=None
         def run():
             status="FAILED"
             try:
                 if kind=="scan":
                     report=self.radar.scan(self.store.recent_launches(60))
                     with self.lock:self.scan_status=report["status"]
+                elif kind=="backtest":
+                    rows,meta=self.history.get(candidate)
+                    result=backtest_three(self.ai,model,candidate,rows,meta)
+                    run_id=secrets.token_hex(8);folder=self.root/"historical_reports"/run_id;folder.mkdir(parents=True,exist_ok=False)
+                    (folder/"dataset.json").write_text(json.dumps({"context":result["context"],"candles":result["candles"]},ensure_ascii=False,indent=2),encoding="utf-8")
+                    for row in result["agents"]:
+                        (folder/(row["agent"]+".json")).write_text(json.dumps(row,ensure_ascii=False,indent=2),encoding="utf-8")
+                    # UI summary excludes full ledgers/candles; full reports remain in local files.
+                    summary=[]
+                    for row in result["agents"]:
+                        summary.append({**row,"outcomes":{k:{x:y for x,y in v.items() if x not in {"ledger","equity_curve"}} for k,v in row.get("outcomes",{}).items()}})
+                    with self.lock:self.backtest_result={"run_id":run_id,"context":result["context"],"agents":summary,"status":result["status"]}
                 elif kind=="risk":
                     result=self.risk.inspect(mint,candidate)
                     folder=self.root/"risk_reports";folder.mkdir(parents=True,exist_ok=True)
@@ -54,7 +68,7 @@ class Service:
                 with self.lock:self.jobs[kind]=status
         threading.Thread(target=run,daemon=True).start()
     def state(self):
-        with self.lock:state={"jobs":dict(self.jobs),"ai_results":list(self.ai_results),"scan_status":self.scan_status,"risk":self.risk_result,"errors":dict(self.errors)}
+        with self.lock:state={"jobs":dict(self.jobs),"ai_results":list(self.ai_results),"scan_status":self.scan_status,"risk":self.risk_result,"backtest":self.backtest_result,"errors":dict(self.errors)}
         return {**state,"radar":self.store.latest(),"launch":self.launch.status(),"launches":self.store.recent_launches(),"paper_only":True,"now":time.time()}
 
 class Handler(BaseHTTPRequestHandler):
@@ -85,6 +99,7 @@ class Handler(BaseHTTPRequestHandler):
             d=json.loads(self.rfile.read(n))
             if self.path=="/api/scan" and d=={}:self.service.begin("scan")
             elif self.path=="/api/research" and isinstance(d,dict) and set(d)=={"model"}:self.service.begin("ai",d["model"])
+            elif self.path=="/api/backtest" and isinstance(d,dict) and set(d)=={"mint","model"}:self.service.begin("backtest",model=d["model"],mint=d["mint"])
             elif self.path=="/api/risk" and isinstance(d,dict) and set(d)=={"mint"}:self.service.begin("risk",mint=d["mint"])
             elif self.path=="/api/launch/start" and d=={}:self.service.launch.start()
             elif self.path=="/api/launch/stop" and d=={}:self.service.launch.close()
