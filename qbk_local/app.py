@@ -1,0 +1,88 @@
+"""Local research console. No wallet access, transaction signing, or live trades."""
+import argparse
+import json
+import secrets
+import threading
+import time
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from radar import Radar,Store
+from launch_monitor import LaunchMonitor
+from local_ai import LocalAI,MODELS
+
+HERE=Path(__file__).resolve().parent
+
+class Service:
+    def __init__(self,root):
+        self.root=Path(root);self.store=Store(self.root/"market.sqlite3")
+        self.radar=Radar(self.store);self.ai=LocalAI();self.launch=LaunchMonitor(self.store)
+        self.lock=threading.Lock();self.jobs={"scan":"IDLE","ai":"IDLE"};self.ai_results=[]
+        self.ai_run=None;self.scan_status=None
+    def begin(self,kind,model=None):
+        if kind=="ai" and model not in MODELS:raise ValueError("invalid model")
+        with self.lock:
+            if self.jobs[kind]=="RUNNING":raise ValueError("already running")
+            self.jobs[kind]="RUNNING"
+            if kind=="ai":self.ai_results=[];self.ai_run=secrets.token_hex(8)
+        def run():
+            status="FAILED"
+            try:
+                if kind=="scan":
+                    report=self.radar.scan(self.store.recent_launches(60))
+                    with self.lock:self.scan_status=report["status"]
+                else:
+                    report=self.store.latest()
+                    results=self.ai.three(model,report)
+                    for row in results:
+                        folder=self.root/"agent_reports"/row["agent"];folder.mkdir(parents=True,exist_ok=True)
+                        (folder/(self.ai_run+".json")).write_text(json.dumps(row,ensure_ascii=False,indent=2),encoding="utf-8")
+                    with self.lock:self.ai_results=results
+                status="FINISHED"
+            finally:
+                with self.lock:self.jobs[kind]=status
+        threading.Thread(target=run,daemon=True).start()
+    def state(self):
+        with self.lock:state={"jobs":dict(self.jobs),"ai_results":list(self.ai_results),"scan_status":self.scan_status}
+        return {**state,"radar":self.store.latest(),"launch":self.launch.status(),"launches":self.store.recent_launches(),"paper_only":True,"now":time.time()}
+
+class Handler(BaseHTTPRequestHandler):
+    service=None
+    def send(self,code,body,mime="application/json"):
+        if not isinstance(body,bytes):body=json.dumps(body,ensure_ascii=False,allow_nan=False).encode()
+        self.send_response(code);self.send_header("Content-Type",mime+"; charset=utf-8")
+        self.send_header("Content-Length",str(len(body)));self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff");self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        self.end_headers();self.wfile.write(body)
+    def do_GET(self):
+        if self.path=="/api/state":self.send(200,self.service.state());return
+        if self.path=="/api/ai/health":self.send(200,self.service.ai.health());return
+        files={"/":("index.html","text/html"),"/local.js":("local.js","text/javascript"),"/local.css":("local.css","text/css")}
+        if self.path in files:
+            filename,mime=files[self.path];self.send(200,(HERE/"web"/filename).read_bytes(),mime);return
+        self.send(404,{"error":"not found"})
+    def do_POST(self):
+        if self.headers.get("Sec-Fetch-Site")=="cross-site" or self.headers.get("Origin") not in (None,"http://"+self.headers.get("Host","")):
+            self.send(403,{"error":"cross-site request"});return
+        try:
+            n=int(self.headers.get("Content-Length","0"))
+            if not 0<n<=256 or self.headers.get_content_type()!="application/json":raise ValueError("invalid body")
+            d=json.loads(self.rfile.read(n))
+            if self.path=="/api/scan" and d=={}:self.service.begin("scan")
+            elif self.path=="/api/research" and isinstance(d,dict) and set(d)=={"model"}:self.service.begin("ai",d["model"])
+            elif self.path=="/api/launch/start" and d=={}:self.service.launch.start()
+            elif self.path=="/api/launch/stop" and d=={}:self.service.launch.close()
+            else:raise ValueError("invalid request")
+            self.send(202,{"accepted":True})
+        except (ValueError,TypeError):self.send(400,{"error":"invalid or busy request"})
+    def log_message(self,*args):pass
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--port",type=int,default=8002);p.add_argument("--data",default=str(Path.home()/".qbk-local"))
+    a=p.parse_args();service=Service(a.data);Handler.service=service
+    with ThreadingHTTPServer(("127.0.0.1",a.port),Handler) as server:
+        print(f"QBK LOCAL AI RADAR http://127.0.0.1:{a.port}/ — PAPER RESEARCH ONLY",flush=True)
+        try:server.serve_forever()
+        except KeyboardInterrupt:pass
+        finally:service.launch.close()
+
+if __name__=="__main__":main()

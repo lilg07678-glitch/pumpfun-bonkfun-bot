@@ -1,0 +1,39 @@
+name: QBK Local AI and Meme Radar
+on:
+  push:
+    branches: [qbk/local-ai-3]
+    paths:
+      - 'qbk_local/**'
+      - '.github/workflows/qbk-local-ai.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Offline tests and existing paper regression
+        run: |
+          set -e
+          for f in qbk/test_qbk_paper.py qbk_lab/test_worker.py qbk_lab/test_upgrade.py qbk_lab/test_parallel_demo.py qbk_local/test_local.py; do
+            sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin PYTHONUNBUFFERED=1 python3 "$f"
+          done
+      - name: Install read-only telemetry runtime
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qbk-local"
+          "$RUNNER_TEMP/qbk-local/bin/python" -m pip install -r qbk_local/requirements.txt
+      - name: Actual public market and on-chain observations
+        run: |
+          env -i PATH="$PATH" HOME="$HOME" PYTHONUNBUFFERED=1 "$RUNNER_TEMP/qbk-local/bin/python" qbk_local/live_smoke.py --out "$RUNNER_TEMP/qbk-local-evidence" --seconds 25
+      - name: Upload observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qbk-local-radar-evidence
+          path: ${{ runner.temp }}/qbk-local-evidence/
+          if-no-files-found: warn
+          retention-days: 7
