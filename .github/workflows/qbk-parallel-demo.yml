@@ -1,0 +1,62 @@
+name: QBK Parallel Trading 5min 60FPS
+on:
+  push:
+    branches: [qbk/offline-test]
+    paths:
+      - 'demo/record_parallel_5min.py'
+      - '.github/workflows/qbk-parallel-demo.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify scheduled paper ledger
+        run: python3 qbk_lab/test_parallel_demo.py
+      - name: Build isolated paper workers
+        run: docker build -t qbk-lab:local qbk_lab
+      - name: Install real screen recording runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg xvfb xauth fonts-dejavu-core
+          ffmpeg -version | head -n 1
+          python3 -m venv "$RUNNER_TEMP/qbk-video"
+          "$RUNNER_TEMP/qbk-video/bin/python" -m pip install playwright==1.56.0
+          "$RUNNER_TEMP/qbk-video/bin/python" -m playwright install chromium
+      - name: Capture real Chromium display at 60 fps with Vietnamese chapters
+        run: |
+          env -i PATH="$PATH" HOME="$HOME" PYTHONUNBUFFERED=1 QBK_DEMO_OUT="$RUNNER_TEMP/qbk-demo" \
+            xvfb-run -a -s '-screen 0 1600x900x24' "$RUNNER_TEMP/qbk-video/bin/python" demo/record_parallel_5min.py
+      - name: Verify encoded video and capture evidence
+        if: always()
+        run: |
+          set -e
+          test -s "$RUNNER_TEMP/qbk-demo/QBK_Parallel_Trading_5min_60FPS.mp4"
+          ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_name,width,height,r_frame_rate,avg_frame_rate,nb_read_frames,duration:format=duration,size -of json "$RUNNER_TEMP/qbk-demo/QBK_Parallel_Trading_5min_60FPS.mp4" > "$RUNNER_TEMP/qbk-demo/video-probe.json"
+          cat "$RUNNER_TEMP/qbk-demo/video-probe.json"
+          python3 - "$RUNNER_TEMP/qbk-demo/video-probe.json" <<'PY'
+          import json,sys
+          v=json.load(open(sys.argv[1]))["streams"][0]
+          assert v["width"]==1600 and v["height"]==900 and v["avg_frame_rate"]=="60/1"
+          assert 299.5<=float(v["duration"])<=300.5 and int(v["nb_read_frames"])>=17970
+          print("QBK 60 FPS ENCODE PASS; actual screen sampling, repeated frames possible")
+          PY
+      - name: Upload customer video and actual audit data
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qbk-parallel-5min-60fps
+          path: |
+            ${{ runner.temp }}/qbk-demo/*.mp4
+            ${{ runner.temp }}/qbk-demo/*.srt
+            ${{ runner.temp }}/qbk-demo/*.png
+            ${{ runner.temp }}/qbk-demo/*.json
+            ${{ runner.temp }}/qbk-demo/*.jsonl
+            ${{ runner.temp }}/qbk-demo/*.log
+          if-no-files-found: warn
+          retention-days: 7

@@ -24,7 +24,7 @@ class Supervisor:
         self.root.mkdir(mode=0o700,parents=True,exist_ok=True)
         self.lock=threading.RLock()
         self.changed=threading.Condition(self.lock)
-        self.run_id=None;self.status="IDLE";self.stopping=False
+        self.run_id=None;self.status="IDLE";self.stopping=False;self.run_mode="research"
         self.events={a:[] for a in AGENTS}
         self.states={a:"IDLE" for a in AGENTS}
         self.names={};self.threads=[]
@@ -34,7 +34,7 @@ class Supervisor:
         if not self.run_id:return
         p=self.root/self.run_id/"state.json"
         tmp=p.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"run_id":self.run_id,"status":self.status,"states":self.states}),encoding="utf-8")
+        tmp.write_text(json.dumps({"run_id":self.run_id,"status":self.status,"states":self.states,"mode":self.run_mode}),encoding="utf-8")
         os.replace(tmp,p)
 
     def archives(self):
@@ -61,6 +61,7 @@ class Supervisor:
         if not runs:return
         self.run_id=runs[0]
         self.events=self.read_archive(self.run_id)
+        self.run_mode="demo" if any(e.get("mode")=="SCHEDULED_PAPER_DEMO" for rows in self.events.values() for e in rows[:1]) else "research"
         for a in AGENTS:
             rows=self.events[a];last=rows[-1] if rows else {}
             self.states[a]=last.get("status","INTERRUPTED") if last.get("kind") in {"complete","supervisor"} else "INTERRUPTED"
@@ -85,7 +86,8 @@ class Supervisor:
             elif event["kind"]=="strategy":self.states[agent]="OBSERVING"
             elif event["kind"]=="start":self.states[agent]="RESEARCHING"
             self.changed.notify_all()
-    def start(self,seconds):
+    def start(self,seconds,mode="research"):
+        if mode not in {"research","demo"}:raise ValueError("Invalid run mode")
         if type(seconds) is not int or not 60<=seconds<=3600:raise ValueError("Duration must be 60-3600 seconds")
         with self.lock:
             if self.status in {"RUNNING","STOPPING"}:raise ValueError("A trial is already active")
@@ -94,13 +96,14 @@ class Supervisor:
             self.run_id=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+secrets.token_hex(3)
             (self.root/self.run_id).mkdir(mode=0o700)
             self.events={a:[] for a in AGENTS};self.states={a:"STARTING" for a in AGENTS}
-            self.status="RUNNING";self.stopping=False;self.names={}
+            self.status="RUNNING";self.stopping=False;self.names={};self.run_mode=mode
             self._persist();self.changed.notify_all()
             run=self.run_id
-            self.threads=[threading.Thread(target=self._worker,args=(run,a,seconds),daemon=True) for a in AGENTS]
+            start_at=time.time()+12 if mode=="demo" else None
+            self.threads=[threading.Thread(target=self._worker,args=(run,a,seconds,mode,start_at),daemon=True) for a in AGENTS]
             for t in self.threads:t.start()
             return run
-    def _worker(self,run,agent,seconds):
+    def _worker(self,run,agent,seconds,mode="research",start_at=None):
         name="qbk-"+run.lower()+"-"+agent.lower()
         network=name+"-net"
         env={k:v for k,v in os.environ.items() if k in {"PATH","HOME","DOCKER_HOST","DOCKER_CONTEXT","XDG_RUNTIME_DIR","DOCKER_CONFIG"}}
@@ -118,7 +121,8 @@ class Supervisor:
                   "--cap-drop","ALL","--security-opt","no-new-privileges","--ipc","none",
                   "--pids-limit","64","--memory","256m","--cpus","0.75",
                   "--user","65534:65534","--tmpfs","/tmp:rw,noexec,nosuid,size=16m",
-                  IMAGE,"--agent",agent,"--seconds",str(seconds)]
+                  IMAGE,"--agent",agent,"--seconds",str(seconds),"--mode",mode]
+            if start_at is not None:args+=["--start-at",str(start_at)]
             proc=subprocess.Popen(args,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
             with self.lock:
                 stopped=self.stopping
@@ -159,7 +163,7 @@ class Supervisor:
         threading.Thread(target=stop_all,daemon=True).start()
     def view(self,run,cursors):
         with self.lock:
-            return {"run_id":self.run_id,"status":self.status,"origin":"local_isolated_containers",
+            return {"run_id":self.run_id,"status":self.status,"origin":"local_isolated_containers","mode":self.run_mode,
                     "agents":{a:{"status":self.states[a],"total":len(self.events[a]),
                     "events":self.events[a][max(0,min(len(self.events[a]),cursors.get(a,0))) if run==self.run_id else 0:]}
                     for a in AGENTS}}
@@ -218,8 +222,8 @@ class Handler(BaseHTTPRequestHandler):
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<=256:raise ValueError("Invalid body")
             data=json.loads(self.rfile.read(n))
-            if self.path=="/api/start" and isinstance(data,dict) and set(data)=={"seconds"}:
-                self.json(200,{"run_id":self.supervisor.start(data["seconds"])});return
+            if self.path=="/api/start" and isinstance(data,dict) and set(data) in ({"seconds"},{"seconds","mode"}):
+                self.json(200,{"run_id":self.supervisor.start(data["seconds"],data.get("mode","research"))});return
             if self.path=="/api/stop" and data=={}:
                 self.supervisor.stop();self.json(200,{"ok":True});return
             self.json(400,{"error":"Invalid request"})

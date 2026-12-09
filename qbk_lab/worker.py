@@ -426,11 +426,16 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--agent",choices=FAMILIES,required=True)
     p.add_argument("--seconds",type=int,default=75)
+    p.add_argument("--mode",choices=("research","demo"),default="research")
+    p.add_argument("--start-at",type=float,default=None)
     a=p.parse_args()
     if not 10<=a.seconds<=3600:p.error("seconds must be 10-3600")
     with localcontext() as ctx:
         ctx.prec=40
-        trial=Trial(a.agent,a.seconds,lambda event:print(dump(event),flush=True))
+        if a.mode=="demo":
+            from parallel_demo import ParallelDemo
+            trial=ParallelDemo(a.agent,a.seconds,lambda event:print(dump(event),flush=True),start_at=a.start_at)
+        else:trial=Trial(a.agent,a.seconds,lambda event:print(dump(event),flush=True))
         try:trial.run()
         except Exception as exc:
             trial.errors+=1;trial.emit("error",phase="fatal",message=str(exc)[:300])

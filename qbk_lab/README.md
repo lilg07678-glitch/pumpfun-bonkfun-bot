@@ -69,3 +69,7 @@ Retains original pilot evidence. Requests up to 600 recent closed minute candles
 ### Rate-limit handling
 
 History requests are staggered by agent ID and sequential within each worker. On HTTP 429, honor Retry-After (default 15s), retry at most once when the wait is <=30s; otherwise defer. If all historical sources fail, no strategy is validated: the worker observes live REST quotes and WebSocket telemetry only, never opens a position, and ends BLOCKED even with successful observations. This preserves honest forward data and avoids a request storm.
+
+## 2.4 parallel trade demonstration
+
+The separate Demo 3 agent button executes scheduled paper entries and exits using independently requested DEX Screener snapshots. It deliberately allows distinct HTTP receipts containing identical normalized prices, since this is a scheduled fill acceptance scenario, NOT an autonomous strategy or a market tick feed. Assumed costs are unchanged. Each worker has $2,000 and $40 orders; preferred BONK/WIF/POPCAT, fallback to an eligible pool, holding 18/23/28 seconds respectively, 8 seconds minimum between cycles. Common launch epoch for presentation only. Missing/invalid quote or low liquidity never fabricates an order. Research mode retains all previous gates. The focus screen shows all 3 agents, order animation, BUY/SELL markers and aggregate PnL, without peer feedback. No real funds or signed orders. The 5-minute recording workflow tests overlapping positions and completed round trips. No promise of profitability.

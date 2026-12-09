@@ -2,3 +2,4 @@
 !worker.py
 !Dockerfile
 !market_stream.py
+!parallel_demo.py

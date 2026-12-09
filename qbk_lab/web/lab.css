@@ -3,3 +3,28 @@
 .stream-note{color:#83d9e8!important;min-height:32px!important}
 .demo-caption{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:10000;width:min(1160px,94vw);background:#071316ee;border:1px solid #4e8d79;border-radius:10px;padding:14px 20px;color:#e8f5ed;box-shadow:0 4px 26px #0009;text-align:center;font-size:19px;font-weight:650;line-height:1.35;pointer-events:none}
 .demo-caption small{display:block;color:#83d9e8;font-size:12px;letter-spacing:1.6px;margin-bottom:5px}
+
+.demo-start{background:#153c4a;border-color:#4f8ea6;color:#c8f2ff;font-weight:750}
+.trade-banner{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:15px 18px;margin:12px 0;background:#102b2b;border:1px solid #37645f;border-radius:10px;flex-wrap:wrap}
+.trade-banner h2{color:#b8f6df;font-size:21px;letter-spacing:.6px}.trade-banner p{font-size:11px;color:var(--muted)}
+.banner-stat{min-width:100px}.banner-stat strong{display:block;font:700 26px ui-monospace,monospace;margin-top:5px}
+.execution{min-height:91px;display:grid;gap:3px;align-content:center;padding:10px 13px;margin:10px 0;border:1px solid #355052;border-radius:8px;background:#132225;transform-origin:center}
+.execution span{font-size:13px;font-weight:850;letter-spacing:1px;color:var(--muted)}.execution strong{font:800 27px ui-monospace,monospace}.execution small{font-size:10px}
+.execution.buy{background:#143b2f;border-color:#53bb8c;color:#83ffc0}.execution.buy span{color:#83ffc0}
+.execution.sell{background:#3d242b;border-color:#b76879;color:#ffb4be}.execution.sell span{color:#ffb4be}
+body.focus-view .shell{max-width:1800px;padding:12px 18px 105px}
+body.focus-view .hero,body.focus-view .controls,body.focus-view .notice,body.focus-view .compare,body.focus-view .footnote,body.focus-view .agents~section{display:none}
+body.focus-view .agents{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+body.focus-view .agent{padding:12px;grid-column:auto}
+body.focus-view .agent .section-head{margin-bottom:8px}
+body.focus-view .metric{padding:6px 8px}
+body.focus-view .metric strong{font-size:21px;margin-top:2px}
+body.focus-view .chart{height:102px;margin:3px 0 5px}
+body.focus-view .price-chart{height:89px}
+body.focus-view .agent details{display:none}
+body.focus-view .agent .note{min-height:0;font-size:10px;margin:2px 0}
+body.focus-view .agent .signal{min-height:38px;padding:6px 8px;font-size:11px;margin:4px 0}
+body.focus-view .agent .bottom{margin-top:4px}
+body.focus-view .execution{min-height:72px;margin:6px 0;padding:5px 10px}
+body.focus-view .trade-banner{padding:10px 14px;margin:8px 0}
+@media(max-width:720px){body.focus-view .agents{grid-template-columns:1fr}}
