@@ -72,7 +72,7 @@ class Service:
         threading.Thread(target=run,daemon=True).start()
     def state(self):
         with self.lock:state={"jobs":dict(self.jobs),"ai_results":list(self.ai_results),"scan_status":self.scan_status,"risk":self.risk_result,"backtest":self.backtest_result,"errors":dict(self.errors)}
-        return {**state,"radar":self.store.latest(),"launch":self.launch.status(),"launches":self.store.recent_launches(),"paper_only":True,"now":time.time()}
+        return {**state,"radar":self.store.latest(),"launch":self.launch.status(),"launches":self.store.recent_launches(),"stream_gaps":self.store.gaps(),"paper_only":True,"now":time.time()}
 
 class Handler(BaseHTTPRequestHandler):
     service=None

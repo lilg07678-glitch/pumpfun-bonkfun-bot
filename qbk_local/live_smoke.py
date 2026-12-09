@@ -18,7 +18,7 @@ def main():
             deadline=time.monotonic()+min(60,max(10,a.seconds))
             while time.monotonic()<deadline:time.sleep(1)
             launch=monitor.status();events=store.recent_launches(60);scan=Radar(store).scan(events)
-            result={"radar":scan,"launch_status":launch,"launch_events":events,"ollama_health":LocalAI().health(),"paper_only":True}
+            result={"radar":scan,"launch_status":launch,"launch_events":events,"stream_gaps":store.gaps(),"ollama_health":LocalAI().health(),"paper_only":True}
             if scan["candidates"]:
                 candidate=scan["candidates"][0];result["risk"]=RiskInspector().inspect(candidate["mint"],candidate)
                 print("QBK RISK LIVE",json.dumps({k:v for k,v in result["risk"].items() if k in ("status","token_program","flags","slot","error")}),flush=True)

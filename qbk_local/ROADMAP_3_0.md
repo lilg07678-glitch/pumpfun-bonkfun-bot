@@ -89,3 +89,11 @@ hardware/data/limitations. A zero-trade or negative-PnL result is valid;
 profitability is not a software acceptance requirement. Free software/API
 tiers are not guaranteed availability; electricity, Internet and any real
 blockchain fees are not zero. Keep live funds disabled.
+
+
+### P1 increment (2.6B)
+Implemented canonical Pump.fun migration event-CPI and LaunchLab top-level
+instruction decoders, dual confirmed program subscriptions, bounded
+getTransaction enrichment, typed SQLite dedup, durable unrecovered gaps
+and UI indicators. This does not close P1: inner-only LaunchLab instructions,
+full backfill, finality reconciliation and long-duration load tests remain.

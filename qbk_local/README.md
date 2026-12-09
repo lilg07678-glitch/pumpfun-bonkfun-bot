@@ -125,3 +125,39 @@ rather than silently replace the data. Standard offline regression is
 independent of artifact availability. The local report file can be kept
 permanently and replayed without network.
 See ROADMAP_3_0.md for phase gates.
+
+
+## P1 / 2.6B — observed launch and migration coverage
+
+The local read-only monitor now opens separate mentions subscriptions for
+Pump.fun and LaunchLab on one public Solana WebSocket. Pump.fun CreateEvent
+still uses the log decoder (failed ancestor frames discarded). Pump.fun
+Migrate/MigrateV2 and LaunchLab initialize/migrate markers route to bounded
+confirmed getTransaction (encoding=json, max version 1, resolved ALT keys).
+Pump migration requires actual CompletePumpAmmMigrationEvent event CPI,
+matching migrate instruction, canonical bonding curve and PumpSwap pool PDAs.
+A successful no-op migration has no event and is not counted. LaunchLab
+accepts top-level initialize variants and migrate_to_cpswap only, reading
+named accounts from pinned IDL and validating canonical pool addresses.
+Platform config identifies letsbonk.fun/StonkFun known presets. Curve type,
+holder ownership, exits and meme classification remain unverified.
+
+solders 0.29.0 pinned for Pubkey PDA and Signature validation; no signing
+objects or wallet use. Existing SQLite launches retained; new typed events
+dedup by signature/mint/class/pool, up to 5000 rows per table. Candidate
+origin retained in DEX batch scans. Enrichment is limited to 32 queued
+signatures, one request per two seconds, 90s queue age, Retry-After cooldown.
+Errors, stale/dropped requests and no supported event are counted. HTTP
+failures do not trigger infinite retry. Observed confirmed events are not
+finalized or a completeness guarantee. LaunchLab CPI-only create/migration,
+AMM v4 migration, complete historical backfill and finality reconciliation
+remain unsupported. Public RPC may reject requests or disconnect.
+
+SQLite keeps latest observed slot and gap records on reconnect, intentional
+stop and restart. Gaps are explicitly UNRECOVERED; a resumed slot is not
+proof all intervening events were seen. No claim of backfill or complete
+coverage. Offline fixtures test seven actual Pump.fun migrations (including
+truncated logs), six LaunchLab CPMM migrations, two LaunchLab creates, failed
+and no-op rejection, loaded addresses, queue cap and gap persistence. Actual
+live observations are reported separately; zero live migrations during the
+smoke is a valid observation.

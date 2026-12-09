@@ -1,5 +1,6 @@
 """Discovery of promoted/profiled Solana candidates and batched market snapshots."""
 import json
+from contextlib import contextmanager
 import math
 import re
 import sqlite3
@@ -71,9 +72,16 @@ class Store:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("CREATE TABLE IF NOT EXISTS scans(id INTEGER PRIMARY KEY, at REAL NOT NULL, body TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS launches(signature TEXT NOT NULL,mint TEXT NOT NULL,at REAL NOT NULL,body TEXT NOT NULL,PRIMARY KEY(signature,mint))")
+            db.execute("CREATE TABLE IF NOT EXISTS protocol_events(signature TEXT NOT NULL,mint TEXT NOT NULL,kind TEXT NOT NULL,pool TEXT NOT NULL,at REAL NOT NULL,body TEXT NOT NULL,PRIMARY KEY(signature,mint,kind,pool))")
+            db.execute("CREATE TABLE IF NOT EXISTS stream_checkpoint(program TEXT PRIMARY KEY,last_slot INTEGER NOT NULL,at REAL NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS stream_gaps(id INTEGER PRIMARY KEY,program TEXT NOT NULL,reason TEXT NOT NULL,after_slot INTEGER,started_at REAL NOT NULL,resumed_slot INTEGER,resumed_at REAL)")
 
+    @contextmanager
     def connect(self):
-        return sqlite3.connect(self.path,timeout=5)
+        db=sqlite3.connect(self.path,timeout=5)
+        try:
+            with db:yield db
+        finally:db.close()
 
     def save(self,report):
         with self.connect() as db:
@@ -85,14 +93,47 @@ class Store:
         return json.loads(row[0]) if row else None
 
     def add_launch(self,event):
+        kind=event.get("classification","PUMP_CREATE_EVENT")
         with self.connect() as db:
-            result=db.execute("INSERT OR IGNORE INTO launches VALUES(?,?,?,?)",(event["signature"],event["mint"],event["received_unix"],json.dumps(event,ensure_ascii=False)))
-            db.execute("DELETE FROM launches WHERE rowid NOT IN (SELECT rowid FROM launches ORDER BY rowid DESC LIMIT 5000)")
+            if kind=="PUMP_CREATE_EVENT":
+                result=db.execute("INSERT OR IGNORE INTO launches VALUES(?,?,?,?)",(event["signature"],event["mint"],event["received_unix"],json.dumps(event,ensure_ascii=False,allow_nan=False)))
+                db.execute("DELETE FROM launches WHERE rowid NOT IN (SELECT rowid FROM launches ORDER BY rowid DESC LIMIT 5000)")
+            elif kind in {"PUMP_MIGRATION_EVENT","LAUNCHLAB_CREATE","LAUNCHLAB_MIGRATION"}:
+                result=db.execute("INSERT OR IGNORE INTO protocol_events VALUES(?,?,?,?,?,?)",(event["signature"],event["mint"],kind,event["pool"],event["received_unix"],json.dumps(event,ensure_ascii=False,allow_nan=False)))
+                db.execute("DELETE FROM protocol_events WHERE rowid NOT IN (SELECT rowid FROM protocol_events ORDER BY rowid DESC LIMIT 5000)")
+            else:raise ValueError("unsupported event class")
             return result.rowcount==1
 
     def recent_launches(self,limit=30):
-        with self.connect() as db:rows=db.execute("SELECT body FROM launches ORDER BY rowid DESC LIMIT ?",(max(1,min(100,limit)),)).fetchall()
+        with self.connect() as db:
+            rows=db.execute("SELECT body FROM (SELECT at,body FROM launches UNION ALL SELECT at,body FROM protocol_events) ORDER BY at DESC LIMIT ?",(max(1,min(100,limit)),)).fetchall()
         return [json.loads(x[0]) for x in rows]
+
+    def checkpoints(self):
+        with self.connect() as db:
+            return dict(db.execute("SELECT program,last_slot FROM stream_checkpoint").fetchall())
+
+    def checkpoint(self,program,slot,at):
+        with self.connect() as db:
+            db.execute("INSERT INTO stream_checkpoint VALUES(?,?,?) ON CONFLICT(program) DO UPDATE SET last_slot=MAX(last_slot,excluded.last_slot),at=excluded.at",(program,slot,at))
+
+    def begin_gap(self,program,reason,after_slot,at):
+        with self.connect() as db:
+            existing=db.execute("SELECT id FROM stream_gaps WHERE program=? AND resumed_at IS NULL",(program,)).fetchone()
+            if existing:return existing[0]
+            result=db.execute("INSERT INTO stream_gaps(program,reason,after_slot,started_at) VALUES(?,?,?,?)",(program,reason,after_slot,at))
+            db.execute("DELETE FROM stream_gaps WHERE resumed_at IS NOT NULL AND id NOT IN (SELECT id FROM stream_gaps ORDER BY id DESC LIMIT 1000)")
+            return result.lastrowid
+
+    def resume_gap(self,program,slot,at):
+        with self.connect() as db:
+            db.execute("UPDATE stream_gaps SET resumed_slot=?,resumed_at=? WHERE program=? AND resumed_at IS NULL",(slot,at,program))
+
+    def gaps(self,limit=20):
+        with self.connect() as db:
+            rows=db.execute("SELECT id,program,reason,after_slot,started_at,resumed_slot,resumed_at FROM stream_gaps ORDER BY id DESC LIMIT ?",(max(1,min(100,limit)),)).fetchall()
+        names=("id","program","reason","after_slot","started_at","resumed_slot","resumed_at")
+        return [{**dict(zip(names,row)),"coverage":"UNRECOVERED"} for row in rows]
 
 
 class Radar:
@@ -110,7 +151,9 @@ class Radar:
             def add(mint,origin):
                 if valid_address(mint):mints.setdefault(mint,set()).add(origin)
             for item in launches:
-                if self.clock()-item.get("received_unix",0)<=3600:add(item.get("mint"),"pump_create_event")
+                age=self.clock()-item.get("received_unix",0)
+                kind=item.get("classification","PUMP_CREATE_EVENT")
+                if 0<=age<=3600 and kind in {"PUMP_CREATE_EVENT","PUMP_MIGRATION_EVENT","LAUNCHLAB_CREATE","LAUNCHLAB_MIGRATION"}:add(item.get("mint"),kind.lower())
             def get(path):
                 if self.clock()<self.next_allowed:raise RuntimeError("provider cooldown")
                 try:
@@ -146,7 +189,7 @@ class Radar:
             report={"status":"OK" if pools and not errors else "PARTIAL" if pools else "NO_MARKET_DATA",
                     "at":self.clock(),"candidate_count":len(mints),"candidates":sorted(pools.values(),key=lambda x:x["liquidity_usd"],reverse=True),
                     "unpriced_count":len(mints)-len(pools),"sources":sources,"errors":errors,
-                    "scope":"Solana profile/boost candidates and confirmed Pump.fun CreateEvent observations; not exhaustive or verified meme coins",
+                    "scope":"Solana profile/boost candidates and observed confirmed Pump.fun/LaunchLab creates and migrations; not exhaustive or verified meme coins",
                     "next_scan_unix":max(self.next_scan,self.next_allowed)}
             self.store.save(report)
             return report
