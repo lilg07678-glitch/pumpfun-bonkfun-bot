@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from market_stream import LogMonitor
 from dashboard import Supervisor
+from worker import retry_after_seconds
 
 
 def msg(sig,slot=100,sub=3):
@@ -33,6 +34,12 @@ class Tests(unittest.TestCase):
         self.assertGreater(10000/elapsed,1000)
         self.assertEqual(m.snapshot()["notifications"],10000)
         self.assertLessEqual(len(m.seen),8192)
+
+    def test_rate_limit_wait(self):
+        self.assertEqual(retry_after_seconds(None),15)
+        self.assertEqual(retry_after_seconds("25"),25)
+        self.assertEqual(retry_after_seconds("120"),120)
+        self.assertEqual(retry_after_seconds("invalid"),15)
 
     def test_recovery_and_archive(self):
         with tempfile.TemporaryDirectory() as tmp:

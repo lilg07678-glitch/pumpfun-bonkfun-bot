@@ -74,7 +74,7 @@ def main():
                 page.locator("#duration").select_option(str(SECONDS))
                 page.locator("#start").click()
                 expect(page.locator("#runState")).to_contain_text("RUNNING",timeout=20000)
-                chapter("02 / NGHIÊN CỨU ĐỘC LẬP","Ba worker tự tải dữ liệu, tìm tham số riêng và khóa cấu hình trước khi quan sát live.")
+                chapter("02 / NGHIÊN CỨU ĐỘC LẬP","Ba worker tự tải dữ liệu và đánh giá riêng. Nếu nguồn giới hạn yêu cầu, chỉ quan sát; không tạo chiến lược giả.")
                 wait(8000);scroll(".compare")
                 chapter("03 / BẢNG SO SÁNH","Số dư, PnL, drawdown, số lệnh và số quan sát được cập nhật từ từng worker.")
                 wait(12000);scroll("#agents")
@@ -91,8 +91,9 @@ def main():
                 page.locator("#logs").evaluate("(e)=>e.closest('section').scrollIntoView({block:'start',behavior:'smooth'})")
                 chapter("07 / NHẬT KÝ KIỂM TOÁN","Mọi nguồn, quyết định, lỗi và giao dịch mô phỏng được ghi riêng. Không ép agent mở lệnh.")
                 wait(12000);scroll(".compare")
-                chapter("08 / QUAN SÁT FORWARD","Phiên mới đang tiếp tục theo thời gian thực. PnL không phải lợi nhuận tiền thật.")
-                deadline=time.monotonic()+100
+                chapter("08 / QUAN SÁT FORWARD","Theo dõi trạng thái dữ liệu thực. Nếu thiếu nến, không cho phép mở lệnh; PnL không phải tiền thật.")
+                wait(5000)
+                deadline=time.monotonic()+180
                 while "FINISHED" not in page.locator("#runState").inner_text():
                     if time.monotonic()>deadline:raise RuntimeError("Trial did not finish")
                     wait(3000)
@@ -104,7 +105,8 @@ def main():
                     (OUT/(a+".jsonl")).write_text(sup.export(a),encoding="utf-8")
                 total=sum(r["samples"] for r in finals.values());trades=sum(r["trades"] for r in finals.values())
                 pnl=sum(float(r["pnl"]) for r in finals.values())
-                chapter("09 / KẾT QUẢ THỰC",f"{total} phản hồi giá • {trades} lệnh mô phỏng • PnL tổng {pnl:+.4f} USD. Không giao dịch tiền thật.")
+                blocked=sum(r["status"]=="BLOCKED" for r in finals.values())
+                chapter("09 / KẾT QUẢ THỰC",f"{total} phản hồi giá • {trades} lệnh mô phỏng • {blocked}/3 agent bị khóa • PnL {pnl:+.4f} USD.")
                 wait(6500)
                 page.screenshot(path=str(OUT/"demo-final.png"),full_page=True)
                 chapter("10 / LƯU PHIÊN VÀ NGHIỆM THU","Kiểm tra phiên đã lưu sau khi khởi động lại bộ giám sát. Không tạo lại lệnh hoặc kết quả.")

@@ -16,6 +16,7 @@ ids.forEach(renderCard);
 function reset(){records=Object.fromEntries(ids.map(a=>[a,emptyState()]));cursors={A:0,B:0,C:0};logs=[];for(const a of ids){paint(a);draw(a)}comparison();paintLogs()}
 function statusClass(s){return ["STARTING","RESEARCHING","OBSERVING"].includes(s)?"active":["BLOCKED","FAILED","STALE_MARK","STOPPED"].includes(s)?"error":""}
 function detail(e){if(e.kind==="start")return "Khởi động · vốn "+fmt(e.budget)+" · "+e.family;
+if(e.kind==="source_health")return e.source+" · "+e.status+" · chờ "+n(e.retry_after_seconds)+" giây";
 if(e.kind==="source")return e.phase+" · "+(e.symbol||"khám phá pool")+" · "+(e.candle_count||"")+" · HTTP "+e.source?.http_status;
 if(e.kind==="strategy")return e.status+" · "+e.family+" · "+e.variants_tested+" biến thể · "+n(e.research_compute_ms)+" ms";
 if(e.kind==="trade")return e.side+" "+e.symbol+" · "+fmt(e.cash_change)+" · "+e.reason;
@@ -26,8 +27,9 @@ function apply(a,e){const r=records[a];if(!e||e.agent!==a||typeof e.kind!=="stri
 switch(e.kind){
 case "start":r.status="RESEARCHING";r.signal="Đang tải và phân tích dữ liệu Internet riêng.";break;
 case "source":r.sources.push(e);break;
-case "strategy":r.strategy=e;r.market=e.selected_pool;r.status="OBSERVING";r.signal=e.status==="CASH_ONLY"?"Không có cấu hình đủ điều kiện validation; tiếp tục quan sát, giữ tiền mặt.":"Đã khóa chiến lược. Chờ tín hiệu từ báo giá tiếp theo.";r.signalKind=e.status==="CASH_ONLY"?"warning":"";break;
+case "strategy":r.strategy=e;r.market=e.selected_pool;r.status="OBSERVING";r.signal=e.research_available===false?"Thiếu nến lịch sử; chỉ quan sát giá thật và WebSocket, không được mở lệnh.":e.status==="CASH_ONLY"?"Không có cấu hình đủ điều kiện validation; tiếp tục quan sát, giữ tiền mặt.":"Đã khóa chiến lược. Chờ tín hiệu từ báo giá tiếp theo.";r.signalKind=e.status==="CASH_ONLY"?"warning":"";break;
 case "trade":r.trades.push(e);r.signal=detail(e);r.signalKind="trade";break;
+case "source_health":r.signal="Nguồn "+e.source+" giới hạn yêu cầu; tạm nghỉ "+n(e.retry_after_seconds)+" giây hoặc bỏ qua nguồn.";r.signalKind="warning";break;
 case "stream":r.stream=e;break;
 case "snapshot":r.last=e;if(e.stream)r.stream=e.stream;r.market=e.quote;r.points.push({t:e.source.received_unix,y:Number(e.equity)});r.prices.push({t:e.source.received_unix,y:Number(e.quote.price)});r.hashes.add(e.source.sha256);r.requestMs.push(Number(e.source.latency_ms));r.computeMs.push(Number(e.compute_ms));if(e.mark_known===false){r.signal="Giá thanh lý không xác nhận được; đang giữ giá trị ghi nhận gần nhất.";r.signalKind="warning"}break;
 case "complete":r.complete=e;r.last=e;if(e.stream)r.stream=e.stream;r.status=e.status;r.signal=e.reason;r.signalKind=e.status==="COMPLETE"?"":"warning";break;
@@ -43,7 +45,7 @@ value($("market"+a),r.market?r.market.symbol+" · "+r.market.dex+" · giá "+Str
 const sig=$("signal"+a);if(sig.textContent!==r.signal){sig.textContent=r.signal;sig.className="signal "+r.signalKind;if(!matchMedia("(prefers-reduced-motion: reduce)").matches)sig.animate([{opacity:.65,transform:"translateY(3px)"},{opacity:1,transform:"translateY(0)"}],{duration:450})}
 value($("stream"+a),r.stream?"On-chain "+r.stream.status+" · "+r.stream.notifications+" log · slot "+(r.stream.last_slot??"—")+" · không phải giá khớp":"On-chain: chưa kết nối.");
 value($("fresh"+a),s?.last_quote_at?"Nhận giá "+s.last_quote_at.slice(11,19)+" UTC":"Chưa nhận giá");$("export"+a).disabled=!r.events.length;
-const strategy=$("strategy"+a);strategy.replaceChildren();if(r.strategy){const z=r.strategy,c=z.selected?.config;strategy.append(create("p",(z.status==="ARMED"?"Đã chọn: "+z.selected.pair.symbol:"CASH ONLY")+" · "+z.variants_tested+" biến thể · "+n(z.research_compute_ms)+" ms"));if(c)strategy.append(create("p","Window "+c.window+" · threshold "+pct(Number(c.threshold)*100)+" · SL "+pct(Number(c.stop)*100)+" · TP "+pct(Number(c.take)*100)+" · giữ "+c.hold_minutes+" phút"));
+const strategy=$("strategy"+a);strategy.replaceChildren();if(r.strategy){const z=r.strategy,c=z.selected?.config;strategy.append(create("p",(z.research_available===false?"CHỈ QUAN SÁT · THIẾU NẾN":z.status==="ARMED"?"Đã chọn: "+z.selected.pair.symbol:"CASH ONLY")+" · "+z.variants_tested+" biến thể · "+n(z.research_compute_ms)+" ms"));if(c)strategy.append(create("p","Window "+c.window+" · threshold "+pct(Number(c.threshold)*100)+" · SL "+pct(Number(c.stop)*100)+" · TP "+pct(Number(c.take)*100)+" · giữ "+c.hold_minutes+" phút"));
 const wrap=create("div",undefined,"table-scroll"),table=create("table");const head=create("thead");head.innerHTML="<tr><th>TOKEN</th><th>WINDOW</th><th>TRAIN PNL</th><th>VAL PNL</th></tr>";table.append(head);for(const f of z.finalists||[]){const tr=create("tr");[f.pair.symbol,f.config.window,fmt(f.train.pnl),fmt(f.validation.pnl)].forEach(t=>tr.append(create("td",t)));table.append(tr)}wrap.append(table);strategy.append(wrap)}else strategy.append(create("p","Chờ dữ liệu nghiên cứu."));
 const src=$("sources"+a);src.replaceChildren();for(const e of r.sources){const line=create("div",undefined,"source");line.append(create("b",e.phase+" "+(e.symbol||"")),create("p",e.source.url),create("p","HTTP "+e.source.http_status+" · "+e.source.received_at+" · "+n(e.source.latency_ms)+" ms"),create("p","SHA256 "+e.source.sha256));src.append(line)}
 const trades=$("trades"+a);trades.replaceChildren();for(const t of r.trades){trades.append(create("p",t.at.slice(11,19)+" "+detail(t)))}if(!r.trades.length)trades.append(create("p","Chưa có giao dịch."))}

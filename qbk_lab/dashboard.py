@@ -126,7 +126,7 @@ class Supervisor:
             for line in proc.stdout:
                 try:
                     e=json.loads(line)
-                    if not isinstance(e,dict) or e.get("agent")!=agent or e.get("kind") not in {"start","source","error","strategy","trade","snapshot","complete","stream"}:continue
+                    if not isinstance(e,dict) or e.get("agent")!=agent or e.get("kind") not in {"start","source","error","strategy","trade","snapshot","complete","stream","source_health"}:continue
                     self._record(run,agent,e)
                 except (ValueError,TypeError):continue
             rc=proc.wait(timeout=15)

@@ -65,3 +65,7 @@ Retains original pilot evidence. Requests up to 600 recent closed minute candles
   execution is still a model mismatch. No real transaction or fee.
 - The synthetic telemetry benchmark measures parser/dedup only, not end-to-end
   throughput or blockchain latency. Browser FPS reports callback cadence.
+
+### Rate-limit handling
+
+History requests are staggered by agent ID and sequential within each worker. On HTTP 429, honor Retry-After (default 15s), retry at most once when the wait is <=30s; otherwise defer. If all historical sources fail, no strategy is validated: the worker observes live REST quotes and WebSocket telemetry only, never opens a position, and ends BLOCKED even with successful observations. This preserves honest forward data and avoids a request storm.

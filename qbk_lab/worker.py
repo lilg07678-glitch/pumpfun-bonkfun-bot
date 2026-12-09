@@ -7,7 +7,8 @@ import math
 import re
 import statistics
 import time
-from concurrent.futures import ThreadPoolExecutor
+from email.utils import parsedate_to_datetime
+from urllib.error import HTTPError
 from datetime import datetime, timezone
 from decimal import Decimal as D, localcontext, ROUND_DOWN
 from urllib.parse import urlsplit
@@ -112,6 +113,16 @@ def discover():
     if not found:
         raise ValueError("no eligible pool")
     return sorted(found.values(), key=lambda p:p["symbol"]), meta
+
+
+def retry_after_seconds(value):
+    if not value:return 15.0
+    try:delay=float(value)
+    except ValueError:
+        try:delay=parsedate_to_datetime(value).timestamp()-time.time()
+        except (ValueError,TypeError,OverflowError,AttributeError):return 15.0
+    if not math.isfinite(delay):return 15.0
+    return max(1.0,delay)
 
 
 def history(pair):
@@ -277,6 +288,7 @@ class Trial:
                   "Provider-supplied empty candle intervals are allowed; no local synthetic candles.",
                   "Repeated response hashes or unchanged price/liquidity cannot create fills; signals expire after 30 seconds.",
                   "Entry signals use closed historical candles, refreshed at most once/minute; next quote execution differs from next-candle backtest.",
+                  "Rate limits are respected; no historical source means observe only and no orders.",
                   "On-chain WebSocket logs are independent telemetry, not executable prices.",
                   "Historical validation uses constant $50k liquidity proxy; not a real fill.",
                   "Quote receipt time, not exchange tick timestamp; source may cache.",
@@ -287,27 +299,40 @@ class Trial:
         except Exception as exc:
             self.errors+=1;self.emit("error",phase="discovery",message=str(exc)[:300]);self.finish("BLOCKED","market discovery unavailable");return
         datasets=[]
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            futures=[(p,pool.submit(self.fetch_history,p)) for p in pairs]
-            for p,f in futures:
-                try:
-                    rows,meta=f.result();datasets.append((p,rows))
-                    self.emit("source",phase="history",symbol=p["symbol"],pool=p["pair"],source=meta,
-                              candles=rows,candle_count=len(rows))
-                except Exception as exc:
-                    self.errors+=1;self.emit("error",phase="history",symbol=p["symbol"],message=str(exc)[:300])
-        if not datasets:
-            self.finish("BLOCKED","no usable historical source; no strategy fabricated");return
+        # Stagger bounded provider traffic by agent id; no state or strategy exchange.
+        time.sleep(("A","B","C").index(self.agent)*4)
+        retried=False
+        for index,p in enumerate(pairs):
+            if index:time.sleep(1)
+            try:
+                rows,meta=self.fetch_history(p)
+            except HTTPError as exc:
+                self.errors+=1;self.emit("error",phase="history",symbol=p["symbol"],message=str(exc)[:300])
+                if exc.code!=429:continue
+                delay=retry_after_seconds(exc.headers.get("Retry-After") if exc.headers else None)
+                self.emit("source_health",source="GeckoTerminal",status="RATE_LIMITED",retry_after_seconds=round(delay,2))
+                # Honor the server's wait. If it exceeds our bounded research window, defer.
+                if retried or delay>30:break
+                retried=True;time.sleep(delay)
+                try:rows,meta=self.fetch_history(p)
+                except Exception as retry_exc:
+                    self.errors+=1;self.emit("error",phase="history_retry",symbol=p["symbol"],message=str(retry_exc)[:300])
+                    break
+            except Exception as exc:
+                self.errors+=1;self.emit("error",phase="history",symbol=p["symbol"],message=str(exc)[:300]);continue
+            datasets.append((p,rows))
+            self.emit("source",phase="history",symbol=p["symbol"],pool=p["pair"],source=meta,candles=rows,candle_count=len(rows))
         started=time.monotonic()
         selected,finalists=choose(FAMILIES[self.agent],datasets)
-        selected_pair=selected["pair"] if selected else max((p for p,_ in datasets),key=lambda p:p["liquidity"])
-        rows=next(rows for p,rows in datasets if p["pair"]==selected_pair["pair"])
+        research_available=bool(datasets)
+        selected_pair=selected["pair"] if selected else max((p for p,_ in datasets) if datasets else pairs,key=lambda p:p["liquidity"])
+        rows=next((rows for p,rows in datasets if p["pair"]==selected_pair["pair"]),[])
         cfg=selected["config"] if selected else None
         self.frozen=selected
         self.emit("strategy",status="ARMED" if cfg else "CASH_ONLY",family=FAMILIES[self.agent],
-                  selected=selected,finalists=finalists,selected_pool=selected_pair,
+                  selected=selected,finalists=finalists,selected_pool=selected_pair,research_available=research_available,
                   variants_tested=24*len(datasets),research_compute_ms=round((time.monotonic()-started)*1000,2),
-                  explanation="Positive net validation with at least one closed trade required; otherwise remain in cash.")
+                  explanation="Positive net validation with at least one closed trade required; otherwise remain in cash." if research_available else "Historical provider unavailable; observation only, no strategy validated or orders permitted.")
         # Freeze the configuration before the forward observation window.
         self.monitor=LogMonitor(selected_pair['pair']);self.monitor.start()
         deadline=time.monotonic()+self.seconds
@@ -335,6 +360,8 @@ class Trial:
             self.emit('stream',**self.monitor.snapshot());self.monitor.close()
         if not self.samples:
             self.finish("BLOCKED","no successful forward observations")
+        elif not research_available:
+            self.finish("BLOCKED","historical source unavailable; real quotes observed, no strategy validated")
         else:
             self.finish("COMPLETE" if self.last_mark_known else "STALE_MARK",
                         "forward observation window ended; open positions marked, not forcibly sold")
