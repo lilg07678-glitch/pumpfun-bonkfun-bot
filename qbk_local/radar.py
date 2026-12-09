@@ -58,7 +58,7 @@ def normalize(row,expected,meta):
     if liquidity<50000:flags.append("LOW_LIQUIDITY")
     if age is None:flags.append("PAIR_AGE_UNKNOWN")
     elif age<60:flags.append("NEW_PAIR")
-    return {"mint":mint,"pool":pool,"symbol":short_text(base.get("symbol")),"dex":short_text(row.get("dexId")),
+    return {"mint":mint,"pool":pool,"quote_mint":quote["address"],"symbol":short_text(base.get("symbol")),"dex":short_text(row.get("dexId")),
             "price_usd":price,"liquidity_usd":liquidity,"volume_24h_usd":numeric(vol.get("h24")),
             "pair_age_minutes":age,"candidate_sources":sorted(expected[mint]),"flags":flags,
             "observed_at":meta["received_unix"],"payload_sha256":meta["sha256"],"source_url":meta["url"],

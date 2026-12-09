@@ -12,19 +12,20 @@ from local_ai import LocalAI,MODELS
 from mint_risk import RiskInspector
 from historical_research import History,backtest_three
 from replay_audit import audit_report
+from pool_reserves import ReserveInspector
 
 HERE=Path(__file__).resolve().parent
 
 class Service:
     def __init__(self,root):
         self.root=Path(root);self.store=Store(self.root/"market.sqlite3")
-        self.radar=Radar(self.store);self.ai=LocalAI();self.launch=LaunchMonitor(self.store);self.risk=RiskInspector();self.history=History()
-        self.lock=threading.Lock();self.jobs={"scan":"IDLE","ai":"IDLE","risk":"IDLE","backtest":"IDLE"};self.ai_results=[];self.risk_result=None;self.backtest_result=None;self.errors={}
+        self.radar=Radar(self.store);self.ai=LocalAI();self.launch=LaunchMonitor(self.store);self.risk=RiskInspector();self.history=History();self.reserves=ReserveInspector()
+        self.lock=threading.Lock();self.jobs={"scan":"IDLE","ai":"IDLE","risk":"IDLE","backtest":"IDLE","pool":"IDLE"};self.ai_results=[];self.risk_result=None;self.pool_result=None;self.backtest_result=None;self.errors={}
         self.ai_run=None;self.scan_status=None
     def begin(self,kind,model=None,mint=None):
         if kind in {"ai","backtest"} and model not in MODELS:raise ValueError("invalid model")
         candidate=None
-        if kind in {"risk","backtest"}:
+        if kind in {"risk","backtest","pool"}:
             report=self.store.latest() or {};candidate=next((c for c in report.get("candidates",[]) if c["mint"]==mint),None)
             if candidate is None:raise ValueError("mint not in stored radar")
         with self.lock:
@@ -52,6 +53,11 @@ class Service:
                     for row in result["agents"]:
                         summary.append({**row,"outcomes":{k:{x:y for x,y in v.items() if x not in {"ledger","equity_curve"}} for k,v in row.get("outcomes",{}).items()}})
                     with self.lock:self.backtest_result={"run_id":run_id,"context":result["context"],"agents":summary,"status":result["status"],"stress_audit":stress}
+                elif kind=="pool":
+                    result=self.reserves.inspect(candidate)
+                    folder=self.root/"pool_reports";folder.mkdir(parents=True,exist_ok=True)
+                    (folder/(secrets.token_hex(8)+".json")).write_text(json.dumps(result,indent=2,ensure_ascii=False),encoding="utf-8")
+                    with self.lock:self.pool_result=result
                 elif kind=="risk":
                     result=self.risk.inspect(mint,candidate)
                     folder=self.root/"risk_reports";folder.mkdir(parents=True,exist_ok=True)
@@ -71,7 +77,7 @@ class Service:
                 with self.lock:self.jobs[kind]=status
         threading.Thread(target=run,daemon=True).start()
     def state(self):
-        with self.lock:state={"jobs":dict(self.jobs),"ai_results":list(self.ai_results),"scan_status":self.scan_status,"risk":self.risk_result,"backtest":self.backtest_result,"errors":dict(self.errors)}
+        with self.lock:state={"jobs":dict(self.jobs),"ai_results":list(self.ai_results),"scan_status":self.scan_status,"risk":self.risk_result,"pool":self.pool_result,"backtest":self.backtest_result,"errors":dict(self.errors)}
         return {**state,"radar":self.store.latest(),"launch":self.launch.status(),"launches":self.store.recent_launches(),"stream_gaps":self.store.gaps(),"paper_only":True,"now":time.time()}
 
 class Handler(BaseHTTPRequestHandler):
@@ -103,6 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=="/api/scan" and d=={}:self.service.begin("scan")
             elif self.path=="/api/research" and isinstance(d,dict) and set(d)=={"model"}:self.service.begin("ai",d["model"])
             elif self.path=="/api/backtest" and isinstance(d,dict) and set(d)=={"mint","model"}:self.service.begin("backtest",model=d["model"],mint=d["mint"])
+            elif self.path=="/api/pool" and isinstance(d,dict) and set(d)=={"mint"}:self.service.begin("pool",mint=d["mint"])
             elif self.path=="/api/risk" and isinstance(d,dict) and set(d)=={"mint"}:self.service.begin("risk",mint=d["mint"])
             elif self.path=="/api/launch/start" and d=={}:self.service.launch.start()
             elif self.path=="/api/launch/stop" and d=={}:self.service.launch.close()

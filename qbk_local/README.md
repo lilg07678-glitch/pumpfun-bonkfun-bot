@@ -161,3 +161,18 @@ truncated logs), six LaunchLab CPMM migrations, two LaunchLab creates, failed
 and no-op rejection, loaded addresses, queue cap and gap persistence. Actual
 live observations are reported separately; zero live migrations during the
 smoke is a valid observation.
+
+
+## P2 / 2.7B — finalized reserve evidence (initial)
+
+Pool Inspector supports canonical PumpSwap and canonical Raydium CPMM, verifies
+program owner, account discriminator, mint pairing, canonical address and
+vault mint/authority. First discovers addresses, then uses one finalized
+getMultipleAccounts with minContextSlot to re-read pool, both vaults and both
+mints at one context slot. Checks decimals, initialized/frozen states, token
+programs and CPMM fee counters. PumpSwap reports physical balances and
+virtual quote separately; no claim of fee-net reserves. CPMM subtracts
+protocol, fund and creator accrued counters. Ratio is quote units/base unit,
+not USD or executable quote. Token-2022 extension, holder and exit checks
+remain unresolved. Reports always block forward/trade. No signing.
+Captured account fixtures and actual benchmark pool reads are separate.

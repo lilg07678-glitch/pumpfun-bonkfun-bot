@@ -23,7 +23,7 @@ jobs:
       - name: Offline tests and existing paper regression
         run: |
           set -e
-          for f in qbk/test_qbk_paper.py qbk_lab/test_worker.py qbk_lab/test_upgrade.py qbk_lab/test_parallel_demo.py qbk_local/test_local.py qbk_local/test_history.py qbk_local/test_replay_audit.py qbk_local/test_protocol_events.py; do
+          for f in qbk/test_qbk_paper.py qbk_lab/test_worker.py qbk_lab/test_upgrade.py qbk_lab/test_parallel_demo.py qbk_local/test_local.py qbk_local/test_history.py qbk_local/test_replay_audit.py qbk_local/test_protocol_events.py qbk_local/test_pool_reserves.py; do
             sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin PYTHONUNBUFFERED=1 "$RUNNER_TEMP/qbk-local/bin/python" "$f"
           done
           node --check qbk_local/web/local.js

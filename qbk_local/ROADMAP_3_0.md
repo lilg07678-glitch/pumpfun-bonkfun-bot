@@ -97,3 +97,6 @@ instruction decoders, dual confirmed program subscriptions, bounded
 getTransaction enrichment, typed SQLite dedup, durable unrecovered gaps
 and UI indicators. This does not close P1: inner-only LaunchLab instructions,
 full backfill, finality reconciliation and long-duration load tests remain.
+
+### P2 initial reserve evidence
+Read-only finalized pool/vault/mint batch and canonical checks, captured PumpSwap/CPMM fixtures; no execution permission, no holder coverage or executable exit quote yet.
